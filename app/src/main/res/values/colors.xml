@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rmedia_bg">#0B0D18</color>
+    <color name="rmedia_panel">#131629</color>
+    <color name="rmedia_border">#252A4A</color>
+    <color name="rmedia_accent">#E91E63</color>
+</resources>

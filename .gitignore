@@ -1,0 +1,23 @@
+*.iml
+.gradle/
+**/build/
+build/
+/local.properties
+local.properties
+/.idea/
+.DS_Store
+/captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.apk.backup
+*.aab
+*.ap_
+*.dex
+*.class
+# Release imzalama anahtarları — gerçek bir projede deposuna eklemeyin.
+keystore/
+/keystore/
+keystore.properties
+/keystore.properties
+.kotlin/
