@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -361,7 +362,7 @@ private fun FilterChip(
     }
 }
 
-/** Arama çubuğu - height 48dp. */
+/** Arama çubuğu - height 56dp minimum (placeholder yazısının altı kesilmesin). */
 @Composable
 private fun SearchBar(
     searchText: String,
@@ -373,7 +374,7 @@ private fun SearchBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .heightIn(min = 56.dp)
             .clip(shape)
             .background(Color(0xFF1E2440))
             .border(1.dp, RmBorderSoft, shape)
@@ -390,7 +391,7 @@ private fun SearchBar(
             onValueChange = onSearchChange,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (compact) 40.dp else 48.dp),
+                .height(if (compact) 44.dp else 48.dp),
             singleLine = true,
             label = { Text("Radyo adı veya şehir ara...", color = RmTextSecondary, fontSize = if (compact) 11.sp else 13.sp) },
             visualTransformation = VisualTransformation.None,

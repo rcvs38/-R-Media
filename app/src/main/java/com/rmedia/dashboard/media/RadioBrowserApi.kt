@@ -25,11 +25,11 @@ class RadioBrowserApi(private val client: OkHttpClient, private val gson: Gson) 
         /** Yedek API uç noktası (Avusturya sunucusu - birincil yanıt vermezse kullanılır). */
         const val FALLBACK_BASE_URL = "https://at1.api.radio-browser.info/json"
         
-        /** Kullanıcı ajanı - API'nin gerektirdiği formatta (v1.1.2). */
-        const val USER_AGENT = "R-Media/1.1.2 (contact: rmedia@example.com)"
+        /** Kullanıcı ajanı - API'nin gerektirdiği formatta (v1.1.3). */
+        const val USER_AGENT = "R-Media/1.1.3 (contact: rmedia@example.com)"
     }
 
-    /** Ülke koduna göre istasyonları getirir - birincil başarısız olursa yedeği dener. */
+    /** Ülke koduna göre istasyonları getirir (eski endpoint - geriye uyumluluk için). */
     suspend fun getStationsByCountry(
         countryCode: String,
         limit: Int = 200,
@@ -39,6 +39,16 @@ class RadioBrowserApi(private val client: OkHttpClient, private val gson: Gson) 
     ): Result<List<RadioBrowserStation>> = withContext(Dispatchers.IO) {
         val url = "$BASE_URL/stations/bycountry/$countryCode?limit=$limit&hidebroken=${hideBroken.toString().lowercase()}&order=$orderBy&reverse=${reverse.toString().lowercase()}"
         fetchStationsWithFallback(url, countryCode, limit, hideBroken, orderBy, reverse)
+    }
+
+    /** Ülke koduna göre istasyonları getirir - EXACT match (bycountrycodeexact).
+     *  hidebroken=true, order=clickcount, reverse=true ile en popüler çalışanları alır. */
+    suspend fun getStationsByCountryCodeExact(
+        countryCode: String,
+        limit: Int = 60
+    ): Result<List<RadioBrowserStation>> = withContext(Dispatchers.IO) {
+        val url = "$BASE_URL/stations/bycountrycodeexact/$countryCode?limit=$limit&hidebroken=true&order=clickcount&reverse=true"
+        fetchStationsWithFallbackExact(url, countryCode, limit)
     }
 
     /** Kategoriye (tag) göre istasyonları getirir - birincil başarısız olursa yedeği dener. */
@@ -103,6 +113,20 @@ class RadioBrowserApi(private val client: OkHttpClient, private val gson: Gson) 
         
         // Birincil başarısız olursa yedek sunucuyu dene
         val fallbackUrl = "$FALLBACK_BASE_URL/stations/bycountry/$countryCode?limit=$limit&hidebroken=${hideBroken.toString().lowercase()}&order=$orderBy&reverse=${reverse.toString().lowercase()}"
+        return fetchStations(fallbackUrl)
+    }
+
+    private suspend fun fetchStationsWithFallbackExact(
+        primaryUrl: String,
+        countryCode: String,
+        limit: Int
+    ): Result<List<RadioBrowserStation>> {
+        // Önce birincil sunucuyu dene
+        val primaryResult = fetchStations(primaryUrl)
+        if (primaryResult.isSuccess) return primaryResult
+        
+        // Birincil başarısız olursa yedek sunucuyu dene (bycountrycodeexact endpoint)
+        val fallbackUrl = "$FALLBACK_BASE_URL/stations/bycountrycodeexact/$countryCode?limit=$limit&hidebroken=true&order=clickcount&reverse=true"
         return fetchStations(fallbackUrl)
     }
 

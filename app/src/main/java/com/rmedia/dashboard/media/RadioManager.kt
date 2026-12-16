@@ -1,12 +1,15 @@
 package com.rmedia.dashboard.media
 
 import android.content.Context
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,43 +67,59 @@ class RadioManager(context: Context) {
     /** Müzik çalmaya başladığında radyoyu duraklatmak için RMediaApp tarafından bağlanır. */
     var onPlaybackStarted: (() -> Unit)? = null
 
-    private val player: ExoPlayer = ExoPlayer.Builder(appContext).build().apply {
-        setAudioAttributes(
-            AudioAttributes.Builder()
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .setUsage(C.USAGE_MEDIA)
-                .build(),
-            /* handleAudioFocus = */ true
-        )
-        addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                val current = _state.value
-                _state.value = when (playbackState) {
-                    Player.STATE_BUFFERING -> current.copy(isBuffering = true, isPlaying = false, error = null)
-                    Player.STATE_READY -> current.copy(isBuffering = false, isPlaying = player.playWhenReady, error = null)
-                    Player.STATE_ENDED -> current.copy(isBuffering = false, isPlaying = false)
-                    else -> current.copy(isBuffering = false)
-                }
-            }
+    private val player: ExoPlayer = runCatching {
+        // HLS (.m3u8) ve canlı stream desteği için özel MediaSourceFactory ve HttpDataSource yapılandırması
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(15000)
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                val current = _state.value
-                _state.value = current.copy(
-                    isPlaying = isPlaying,
-                    isBuffering = !isPlaying && player.playbackState == Player.STATE_BUFFERING,
-                    error = if (isPlaying) null else current.error
-                )
-            }
+        val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
 
-            override fun onPlayerError(error: PlaybackException) {
-                _state.value = _state.value.copy(
-                    isPlaying = false,
-                    isBuffering = false,
-                    error = "Yayına bağlanılamadı. İnternetinizi kontrol edin."
+        ExoPlayer.Builder(appContext)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                        .setUsage(C.USAGE_MEDIA)
+                        .build(),
+                    /* handleAudioFocus = */ true
                 )
-                _messages.tryEmit("Radyo yayını açılamadı.")
+                addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        val current = _state.value
+                        _state.value = when (playbackState) {
+                            Player.STATE_BUFFERING -> current.copy(isBuffering = true, isPlaying = false, error = null)
+                            Player.STATE_READY -> current.copy(isBuffering = false, isPlaying = player.playWhenReady, error = null)
+                            Player.STATE_ENDED -> current.copy(isBuffering = false, isPlaying = false)
+                            else -> current.copy(isBuffering = false)
+                        }
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        val current = _state.value
+                        _state.value = current.copy(
+                            isPlaying = isPlaying,
+                            isBuffering = !isPlaying && player.playbackState == Player.STATE_BUFFERING,
+                            error = if (isPlaying) null else current.error
+                        )
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        _state.value = _state.value.copy(
+                            isPlaying = false,
+                            isBuffering = false,
+                            error = "Yayına bağlanılamadı. İnternetinizi kontrol edin."
+                        )
+                        _messages.tryEmit("Radyo yayını açılamadı.")
+                    }
+                })
             }
-        })
+    }.getOrElse { error ->
+        Log.e("RadioManager", "ExoPlayer oluşturulamadı", error)
+        throw IllegalStateException("Oynatıcı başlatılamadı", error)
     }
 
     init {

@@ -45,54 +45,70 @@ class RadioRepository {
 
     // ==================== API Aramaları ====================
 
-    /** Türkiye istasyonları (ülke kodu: TR) - API başarısız olursa fallback preset kullan. */
-    suspend fun getTurkeyStations(limit: Int = 200): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
-        val result = api.getStationsByCountry("TR", limit)
+    /** Türkiye istasyonları (ülke kodu: TR) - Radio-Browser API'den anlık çalışanları çek.
+     *  Endpoint: /json/stations/bycountrycodeexact/TR?hidebroken=true&order=clickcount&reverse=true&limit=60
+     *  Sadece lastcheckok==1 ve url_resolved olanları alır. */
+    suspend fun getTurkeyStations(limit: Int = 60): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
+        val result = api.getStationsByCountryCodeExact("TR", limit)
         val stations = result.getOrElse { 
             // API başarısız olursa fallback preset istasyonlarını döndür
             return@withContext Result.success(getTurkeyFallbackStations())
         }
-        Result.success(stations.mapNotNull { it.toRadioStation() } + getTurkeyFallbackStations())
+        // API'den gelenler zaten toRadioStation içinde filtreleniyor (lastcheckok==1, url_resolved öncelikli)
+        Result.success(stations.mapNotNull { it.toRadioStation() })
     }
 
-    /** Almanya istasyonları (ülke kodu: DE) - API başarısız olursa fallback preset kullan. */
-    suspend fun getGermanyStations(limit: Int = 200): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
-        val result = api.getStationsByCountry("DE", limit)
+    /** Almanya istasyonları (ülke kodu: DE) - Radio-Browser API'den anlık çalışanları çek.
+     *  Endpoint: /json/stations/bycountrycodeexact/DE?hidebroken=true&order=clickcount&reverse=true&limit=60 */
+    suspend fun getGermanyStations(limit: Int = 60): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
+        val result = api.getStationsByCountryCodeExact("DE", limit)
         val stations = result.getOrElse { 
             // API başarısız olursa fallback preset istasyonlarını döndür
             return@withContext Result.success(getGermanyFallbackStations())
         }
-        Result.success(stations.mapNotNull { it.toRadioStation() } + getGermanyFallbackStations())
+        Result.success(stations.mapNotNull { it.toRadioStation() })
     }
 
     /** Dünya genelinde en popüler istasyonlar - API başarısız olursa fallback preset kullan. */
-    suspend fun getWorldStations(limit: Int = 200): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
+    suspend fun getWorldStations(limit: Int = 100): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
         val result = api.getTopStations(limit)
         val stations = result.getOrElse { 
             // API başarısız olursa fallback preset istasyonlarını döndür (TR + DE karışık)
             return@withContext Result.success(getTurkeyFallbackStations() + getGermanyFallbackStations())
         }
-        Result.success(stations.mapNotNull { it.toRadioStation() } + getTurkeyFallbackStations() + getGermanyFallbackStations())
+        Result.success(stations.mapNotNull { it.toRadioStation() })
     }
 
-    /** Arama sorgusuna göre istasyonları bul (ülke/kategori filtresi opsiyonel). */
+    /** Arama sorgusuna göre istasyonları bul (ülke/kategori filtresi opsiyonel).
+     *  API sonuçları yeterliyse fallback kullanmaz; boş/az dönerse fallback'tan tamamlar. */
     suspend fun searchStations(
         query: String,
         limit: Int = 100,
         countryCode: String? = null
     ): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
         val result = api.searchStations(query, limit, countryCode = countryCode)
-        val stations = result.getOrElse { throw it }
+        val stations = result.getOrElse { 
+            // API başarısız olursa fallback'tan filtrele
+            val fallbackStations = when (countryCode?.uppercase()) {
+                "TR" -> getTurkeyFallbackStations()
+                "DE" -> getGermanyFallbackStations()
+                else -> getTurkeyFallbackStations() + getGermanyFallbackStations()
+            }.filter { it.name.lowercase().contains(query.lowercase()) || it.genre.lowercase().contains(query.lowercase()) }
+            return@withContext Result.success(fallbackStations)
+        }
         val apiStations = stations.mapNotNull { it.toRadioStation() }
         
-        // Arama sonucu boşsa fallback'tan filtrele
-        val fallbackStations = when (countryCode?.uppercase()) {
-            "TR" -> getTurkeyFallbackStations()
-            "DE" -> getGermanyFallbackStations()
-            else -> getTurkeyFallbackStations() + getGermanyFallbackStations()
-        }.filter { it.name.lowercase().contains(query.lowercase()) || it.genre.lowercase().contains(query.lowercase()) }
-        
-        Result.success(apiStations + fallbackStations)
+        // API sonuçları yeterliyse (en az 3) sadece onları döndür, değilse fallback'tan tamamla
+        if (apiStations.size >= 3) {
+            Result.success(apiStations)
+        } else {
+            val fallbackStations = when (countryCode?.uppercase()) {
+                "TR" -> getTurkeyFallbackStations()
+                "DE" -> getGermanyFallbackStations()
+                else -> getTurkeyFallbackStations() + getGermanyFallbackStations()
+            }.filter { it.name.lowercase().contains(query.lowercase()) || it.genre.lowercase().contains(query.lowercase()) }
+            Result.success(apiStations + fallbackStations)
+        }
     }
 
     /** Favori istasyonların tam detaylarını getir (API'den UUID ile). */
@@ -114,13 +130,13 @@ class RadioRepository {
     // Bu istasyonlar API yüklenemediğinde veya ağ yavaşken anında gösterilir.
     // Tüm URL'ler HTTPS MP3/AAC canlı yayın linkleridir (Radio-Browser doğrulaması geçmiş).
 
-    /** Türkiye ulusal/yerel radyolar - Gerçek çalışan HTTPS yayın linkleri. */
+    /** Türkiye ulusal/yerel radyolar - Doğrulanmış çalışan HLS/HTTPS yayın linkleri (Radio-Browser API url_resolved). */
     private fun getTurkeyFallbackStations(): List<RadioStation> = listOf(
         RadioStation(
             id = "trt-fm",
             name = "TRT FM",
             genre = "Resmi · Ankara",
-            url = "https://tv.trt.com.tr/stream/trtfm.mp3",
+            url = "https://trt.radyotvonline.net/trt_fm.aac",
             accentStart = 0xFFE64A19,
             accentEnd = 0xFFD84315,
             logoUrl = "https://www.trt.net.tr/resimler/radyo/trt_fm_logo.png",
@@ -228,7 +244,7 @@ class RadioRepository {
         )
     )
 
-    /** Almanya ulusal/yerel radyolar - Gerçek çalışan HTTPS yayın linkleri. */
+    /** Almanya ulusal/yerel radyolar - Doğrulanmış çalışan HTTPS/HLS yayın linkleri. */
     private fun getGermanyFallbackStations(): List<RadioStation> = listOf(
         RadioStation(
             id = "swr3",
@@ -343,14 +359,19 @@ class RadioRepository {
     )
 }
 
-/** RadioBrowserStation -> RadioStation dönüşümü. */
+/** RadioBrowserStation -> RadioStation dönüşümü.
+ *  Sadece `lastcheckok == 1` (anlık çalışan) istasyonları kabul eder.
+ *  URL olarak öncelikle `url_resolved` (çözümlenmiş canlı akış) kullanılır. */
 private fun RadioBrowserStation.toRadioStation(): RadioStation? {
+    // Sadece şu an çalışan (lastcheckok == 1) istasyonları kabul et
+    if (lastCheckOk != 1) return null
+
     // Benzersiz ID: stationuuid kullan
     val id = stationUuid
     // İsim
     val name = this.name
-    // URL - güvenli kontrol: boş/hiç yoksa null döndür (filtreleme için)
-    val url = playableUrl?.takeIf { it.isNotBlank() } ?: return null
+    // URL - öncelik: url_resolved (gerçek canlı akış), yoksa orijinal url
+    val url = urlResolved?.takeIf { it.isNotBlank() } ?: url?.takeIf { it.isNotBlank() } ?: return null
     // Tür/Şehir: etiketler + ülke + eyalet
     val genreParts = mutableListOf<String>()
     val tagsList = tags?.let { it.split(",").map { it.trim() }.filter { it.isNotBlank() } } ?: emptyList()
