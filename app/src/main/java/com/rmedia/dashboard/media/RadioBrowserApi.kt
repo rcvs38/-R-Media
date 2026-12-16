@@ -13,18 +13,23 @@ import java.util.concurrent.TimeUnit
  * 
  * Dünyanın her yerindeki resmi radyo istasyonlarını ücretsiz ve anahtarsız çeker.
  * Resmi dokümantasyon: https://api.radio-browser.info/
+ * 
+ * Birincil sunucu yanıt vermezse yedek sunucuya (at1.api.radio-browser.info) otomatik geçer.
  */
 class RadioBrowserApi(private val client: OkHttpClient, private val gson: Gson) {
 
     companion object {
-        /** Varsayılan API uç noktası (Almanya sunucusu - hızlı ve güvenilir). */
+        /** Birincil API uç noktası (Almanya sunucusu - hızlı ve güvenilir). */
         const val BASE_URL = "https://de1.api.radio-browser.info/json"
         
-        /** Kullanıcı ajanı - API'nin gerektirdiği formatta. */
-        const val USER_AGENT = "R-Media/1.1.0 (contact: rmedia@example.com)"
+        /** Yedek API uç noktası (Avusturya sunucusu - birincil yanıt vermezse kullanılır). */
+        const val FALLBACK_BASE_URL = "https://at1.api.radio-browser.info/json"
+        
+        /** Kullanıcı ajanı - API'nin gerektirdiği formatta (v1.1.2). */
+        const val USER_AGENT = "R-Media/1.1.2 (contact: rmedia@example.com)"
     }
 
-    /** Ülke koduna göre istasyonları getirir. */
+    /** Ülke koduna göre istasyonları getirir - birincil başarısız olursa yedeği dener. */
     suspend fun getStationsByCountry(
         countryCode: String,
         limit: Int = 200,
@@ -33,10 +38,10 @@ class RadioBrowserApi(private val client: OkHttpClient, private val gson: Gson) 
         reverse: Boolean = true
     ): Result<List<RadioBrowserStation>> = withContext(Dispatchers.IO) {
         val url = "$BASE_URL/stations/bycountry/$countryCode?limit=$limit&hidebroken=${hideBroken.toString().lowercase()}&order=$orderBy&reverse=${reverse.toString().lowercase()}"
-        fetchStations(url)
+        fetchStationsWithFallback(url, countryCode, limit, hideBroken, orderBy, reverse)
     }
 
-    /** Kategoriye (tag) göre istasyonları getirir. */
+    /** Kategoriye (tag) göre istasyonları getirir - birincil başarısız olursa yedeği dener. */
     suspend fun getStationsByTag(
         tag: String,
         limit: Int = 200,
@@ -45,10 +50,10 @@ class RadioBrowserApi(private val client: OkHttpClient, private val gson: Gson) 
         reverse: Boolean = true
     ): Result<List<RadioBrowserStation>> = withContext(Dispatchers.IO) {
         val url = "$BASE_URL/stations/bytag/$tag?limit=$limit&hidebroken=${hideBroken.toString().lowercase()}&order=$orderBy&reverse=${reverse.toString().lowercase()}"
-        fetchStations(url)
+        fetchStationsWithFallbackForTag(url, tag, limit, hideBroken, orderBy, reverse)
     }
 
-    /** Arama sorgusuna göre istasyonları getirir. */
+    /** Arama sorgusuna göre istasyonları getirir - birincil başarısız olursa yedeği dener. */
     suspend fun searchStations(
         query: String,
         limit: Int = 100,
@@ -64,34 +69,97 @@ class RadioBrowserApi(private val client: OkHttpClient, private val gson: Gson) 
         if (languageCode != null && languageCode.isNotBlank()) {
             url += "&language=$languageCode"
         }
-        fetchStations(url)
+        fetchStationsWithFallbackForSearch(url, encodedQuery, limit, hideBroken, countryCode, languageCode)
     }
 
-    /** En popüler (en çok tıklanan) istasyonları getirir. */
+    /** En popüler (en çok tıklanan) istasyonları getirir - birincil başarısız olursa yedeği dener. */
     suspend fun getTopStations(
         limit: Int = 100,
         hideBroken: Boolean = true
     ): Result<List<RadioBrowserStation>> = withContext(Dispatchers.IO) {
         val url = "$BASE_URL/stations/topclicks/$limit?hidebroken=${hideBroken.toString().lowercase()}"
-        fetchStations(url)
+        fetchStationsWithFallbackForTop(url, limit, hideBroken)
     }
 
-    /** Belirli bir UUID'e sahip istasyonu getirir. */
+    /** Belirli bir UUID'e sahip istasyonu getirir - birincil başarısız olursa yedeği dener. */
     suspend fun getStationByUuid(uuid: String): Result<RadioBrowserStation?> = withContext(Dispatchers.IO) {
         val url = "$BASE_URL/stations/byuuid/$uuid"
-        try {
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .build()
-            val response = client.newCall(request).execute()
-            if (!response.isSuccessful) return@withContext Result.failure(Exception("HTTP ${response.code}"))
-            val body = response.body?.string() ?: return@withContext Result.failure(Exception("Boş yanıt"))
-            val array = gson.fromJson(body, Array<RadioBrowserStation>::class.java)
-            Result.success(array.toList().firstOrNull())
-        } catch (e: Exception) {
-            Result.failure(e)
+        fetchStationByUuidWithFallback(url, uuid)
+    }
+
+    // ==================== Birincil + Yedek Sunucu ile Getirme ====================
+
+    private suspend fun fetchStationsWithFallback(
+        primaryUrl: String,
+        countryCode: String,
+        limit: Int,
+        hideBroken: Boolean,
+        orderBy: String,
+        reverse: Boolean
+    ): Result<List<RadioBrowserStation>> {
+        // Önce birincil sunucuyu dene
+        val primaryResult = fetchStations(primaryUrl)
+        if (primaryResult.isSuccess) return primaryResult
+        
+        // Birincil başarısız olursa yedek sunucuyu dene
+        val fallbackUrl = "$FALLBACK_BASE_URL/stations/bycountry/$countryCode?limit=$limit&hidebroken=${hideBroken.toString().lowercase()}&order=$orderBy&reverse=${reverse.toString().lowercase()}"
+        return fetchStations(fallbackUrl)
+    }
+
+    private suspend fun fetchStationsWithFallbackForTag(
+        primaryUrl: String,
+        tag: String,
+        limit: Int,
+        hideBroken: Boolean,
+        orderBy: String,
+        reverse: Boolean
+    ): Result<List<RadioBrowserStation>> {
+        val primaryResult = fetchStations(primaryUrl)
+        if (primaryResult.isSuccess) return primaryResult
+        
+        val fallbackUrl = "$FALLBACK_BASE_URL/stations/bytag/$tag?limit=$limit&hidebroken=${hideBroken.toString().lowercase()}&order=$orderBy&reverse=${reverse.toString().lowercase()}"
+        return fetchStations(fallbackUrl)
+    }
+
+    private suspend fun fetchStationsWithFallbackForSearch(
+        primaryUrl: String,
+        encodedQuery: String,
+        limit: Int,
+        hideBroken: Boolean,
+        countryCode: String?,
+        languageCode: String?
+    ): Result<List<RadioBrowserStation>> {
+        val primaryResult = fetchStations(primaryUrl)
+        if (primaryResult.isSuccess) return primaryResult
+        
+        var fallbackUrl = "$FALLBACK_BASE_URL/stations/search?name=$encodedQuery&limit=$limit&hidebroken=${hideBroken.toString().lowercase()}"
+        if (countryCode != null && countryCode.isNotBlank()) {
+            fallbackUrl += "&countrycode=$countryCode"
         }
+        if (languageCode != null && languageCode.isNotBlank()) {
+            fallbackUrl += "&language=$languageCode"
+        }
+        return fetchStations(fallbackUrl)
+    }
+
+    private suspend fun fetchStationsWithFallbackForTop(
+        primaryUrl: String,
+        limit: Int,
+        hideBroken: Boolean
+    ): Result<List<RadioBrowserStation>> {
+        val primaryResult = fetchStations(primaryUrl)
+        if (primaryResult.isSuccess) return primaryResult
+        
+        val fallbackUrl = "$FALLBACK_BASE_URL/stations/topclicks/$limit?hidebroken=${hideBroken.toString().lowercase()}"
+        return fetchStations(fallbackUrl)
+    }
+
+    private suspend fun fetchStationByUuidWithFallback(primaryUrl: String, uuid: String): Result<RadioBrowserStation?> {
+        val primaryResult = fetchStationByUuid(primaryUrl)
+        if (primaryResult.isSuccess) return primaryResult
+        
+        val fallbackUrl = "$FALLBACK_BASE_URL/stations/byuuid/$uuid"
+        return fetchStationByUuid(fallbackUrl)
     }
 
     private suspend fun fetchStations(url: String): Result<List<RadioBrowserStation>> {
@@ -105,6 +173,22 @@ class RadioBrowserApi(private val client: OkHttpClient, private val gson: Gson) 
             val body = response.body?.string() ?: return@fetchStations Result.failure(Exception("Boş yanıt"))
             val array = gson.fromJson(body, Array<RadioBrowserStation>::class.java)
             Result.success(array.toList())
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun fetchStationByUuid(url: String): Result<RadioBrowserStation?> {
+        return try {
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .build()
+            val response = client.newCall(request).execute()
+            if (!response.isSuccessful) return@fetchStationByUuid Result.failure(Exception("HTTP ${response.code}"))
+            val body = response.body?.string() ?: return@fetchStationByUuid Result.failure(Exception("Boş yanıt"))
+            val array = gson.fromJson(body, Array<RadioBrowserStation>::class.java)
+            Result.success(array.toList().firstOrNull())
         } catch (e: Exception) {
             Result.failure(e)
         }
