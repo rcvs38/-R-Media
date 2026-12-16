@@ -14,6 +14,8 @@ import android.location.LocationManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
+import android.content.pm.PackageManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.RecognizerIntent
@@ -173,6 +175,11 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _updateError = MutableStateFlow<String?>(null)
     val updateError: StateFlow<String?> = _updateError.asStateFlow()
+
+    private var autoUpdateCheckInFlight = false
+    private var lastAutoUpdateCheckAt = 0L
+    private var dismissedUpdateVersion: String? = null
+    private var updateDownloadInFlight = false
 
     // --------------------------------------------------- Park konumu (Harita hedefi)
     private val _parkingLocation = MutableStateFlow<MapDestination?>(null)
@@ -2177,18 +2184,78 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
 
     // --------------------------------------------------- Güncelleme kontrolü
 
-    /** GitHub Releases üzerinden güncelleme kontrolü yapar. */
+    /** Cihazdaki gerçek uygulama sürümü (versionName + versionCode). */
+    private fun currentVersionInfo(): Pair<String, Int> {
+        return runCatching {
+            val packageManager = app.packageManager
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(app.packageName, 0)
+            }
+            val name = info.versionName?.takeIf { it.isNotBlank() } ?: "1.0.0"
+            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode
+            }
+            name to code
+        }.getOrDefault("1.0.0" to 1)
+    }
+
+    private fun createUpdateManager(): UpdateManager {
+        val (versionName, versionCode) = currentVersionInfo()
+        UpdateManager.resetInstance()
+        return UpdateManager.getInstance(
+            context = app,
+            githubOwner = "rcvs38",
+            githubRepo = "-R-Media",
+            currentVersionName = versionName,
+            currentVersionCode = versionCode
+        )
+    }
+
+    /**
+     * Uygulama her açıldığında arka planda sessizce GitHub Releases'i kontrol eder.
+     * Hata / "güncel" durumunda kullanıcıya hiçbir şey göstermez; yalnızca yeni sürüm
+     * varsa üstteki "Yeni Sürüm Mevcut" bildirimini açar.
+     */
+    fun checkForUpdatesOnLaunch() {
+        if (autoUpdateCheckInFlight) return
+        val now = SystemClock.elapsedRealtime()
+        if (lastAutoUpdateCheckAt != 0L && now - lastAutoUpdateCheckAt < AUTO_UPDATE_CHECK_INTERVAL_MS) {
+            return
+        }
+        lastAutoUpdateCheckAt = now
+        autoUpdateCheckInFlight = true
+        viewModelScope.launch {
+            try {
+                val result = runCatching { createUpdateManager().checkForUpdate() }.getOrNull()
+                if (result is UpdateManager.UpdateResult.UpdateAvailable) {
+                    val releaseVersion = result.release.versionName
+                    if (releaseVersion != dismissedUpdateVersion &&
+                        _updateState.value !is UpdateManager.UpdateResult.UpdateAvailable
+                    ) {
+                        _updateState.value = result
+                        _updateError.value = null
+                    }
+                }
+                // UpToDate veya ağ hatası: sessizce yut (kullanıcıyı rahatsız etme).
+            } finally {
+                autoUpdateCheckInFlight = false
+            }
+        }
+    }
+
+    /** GitHub Releases üzerinden manuel güncelleme kontrolü yapar. */
     fun checkForUpdates() {
         _updateState.value = null
         _updateError.value = null
         viewModelScope.launch {
-            val updateManager = UpdateManager.getInstance(
-                context = app,
-                githubOwner = "rcvs38",
-                githubRepo = "-R-Media",
-                currentVersionName = "1.0.0",
-                currentVersionCode = 1
-            )
+            val (versionName, _) = currentVersionInfo()
+            val updateManager = createUpdateManager()
             val result = updateManager.checkForUpdate()
             _updateState.value = result
             when (result) {
@@ -2196,10 +2263,11 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
                     _updateError.value = result.message
                 }
                 is UpdateManager.UpdateResult.UpdateAvailable -> {
+                    dismissedUpdateVersion = null
                     postMessage("Yeni sürüm bulundu: v${result.release.versionName}")
                 }
                 UpdateManager.UpdateResult.UpToDate -> {
-                    postMessage("Uygulama güncel (v1.0.0)")
+                    postMessage("Uygulama güncel (v$versionName)")
                 }
             }
         }
@@ -2207,24 +2275,22 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Yeni sürüm APK'sını indirip kurulumu başlatır. */
     fun downloadAndInstallUpdate(activity: Activity) {
+        if (updateDownloadInFlight) return
         val release = (_updateState.value as? UpdateManager.UpdateResult.UpdateAvailable)?.release
             ?: return
 
-        _updateProgress.value = 0 to 0
+        updateDownloadInFlight = true
+        _updateProgress.value = 0L to 0L
         _updateError.value = null
 
         viewModelScope.launch {
-            val updateManager = UpdateManager.getInstance(
-                context = app,
-                githubOwner = "rcvs38",
-                githubRepo = "-R-Media",
-                currentVersionName = "1.0.0",
-                currentVersionCode = 1
-            )
+            val updateManager = createUpdateManager()
             val result = updateManager.downloadAndPrepareInstall(release) { downloaded, total ->
                 _updateProgress.value = downloaded to total
             }
             result.onSuccess { intent ->
+                _updateProgress.value = null
+                updateDownloadInFlight = false
                 try {
                     activity.startActivity(intent)
                     postMessage("Güncelleme indirildi, kurulum başlatılıyor…")
@@ -2232,12 +2298,17 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
                     _updateError.value = "Kurulum başlatılamadı: ${e.message}"
                 }
             }.onFailure { e ->
+                _updateProgress.value = null
+                updateDownloadInFlight = false
                 _updateError.value = "İndirme hatası: ${e.message}"
             }
         }
     }
 
     fun dismissUpdateState() {
+        (_updateState.value as? UpdateManager.UpdateResult.UpdateAvailable)?.release?.versionName?.let {
+            dismissedUpdateVersion = it
+        }
         _updateState.value = null
         _updateError.value = null
         _updateProgress.value = null
@@ -2245,5 +2316,6 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
 
     private companion object {
         const val TAG = "RMediaViewModel"
+        const val AUTO_UPDATE_CHECK_INTERVAL_MS = 60_000L
     }
 }

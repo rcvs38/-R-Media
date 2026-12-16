@@ -1,6 +1,8 @@
 package com.rmedia.dashboard.ui
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Vibrator
 import android.os.VibrationEffect
@@ -62,12 +64,14 @@ import com.rmedia.dashboard.data.VoiceMode
 import com.rmedia.dashboard.speech.VoiceRecognizer
 import com.rmedia.dashboard.system.CallManager
 import com.rmedia.dashboard.system.PermissionUtils
+import com.rmedia.dashboard.system.UpdateManager
 import com.rmedia.dashboard.ui.components.ContactPromptOverlay
 import com.rmedia.dashboard.ui.components.IncomingCallOverlay
 import com.rmedia.dashboard.ui.components.LeftPanel
 import com.rmedia.dashboard.ui.components.NavRail
 import com.rmedia.dashboard.ui.components.RightPane
 import com.rmedia.dashboard.ui.components.StatusStrip
+import com.rmedia.dashboard.ui.components.UpdateBanner
 import com.rmedia.dashboard.ui.theme.RmAccent
 import com.rmedia.dashboard.ui.theme.RmBg
 import com.rmedia.dashboard.ui.theme.RmDimens
@@ -95,6 +99,12 @@ fun RMediaScreen(viewModel: RMediaViewModel) {
     
     // Split-screen / çoklu pencere modu
     val isMultiWindow by viewModel.isMultiWindowMode.collectAsStateWithLifecycle()
+
+    // Otomatik güncelleme bildirimi durumu
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val updateProgress by viewModel.updateProgress.collectAsStateWithLifecycle()
+    val updateError by viewModel.updateError.collectAsStateWithLifecycle()
+    val hostActivity = remember(context) { context.findActivity() }
 
     val unreadCount = messages.count { !it.read }
 
@@ -508,6 +518,33 @@ fun RMediaScreen(viewModel: RMediaViewModel) {
                 }
             }
 
+            // ------------------------------------------- Otomatik güncelleme bildirimi
+            val activeUpdate = updateState
+            if (activeUpdate is UpdateManager.UpdateResult.UpdateAvailable) {
+                UpdateBanner(
+                    release = activeUpdate.release,
+                    progress = updateProgress,
+                    error = updateError,
+                    compact = dims.compact,
+                    onUpdate = {
+                        val activity = hostActivity
+                        if (activity != null) {
+                            viewModel.downloadAndInstallUpdate(activity)
+                        } else {
+                            viewModel.postMessage("Güncelleme başlatılamadı: etkin pencere bulunamadı.")
+                        }
+                    },
+                    onDismiss = viewModel::dismissUpdateState,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(
+                            top = dims.outer + if (dims.compact) 2.dp else 4.dp,
+                            start = if (dims.compact) 12.dp else 20.dp,
+                            end = if (dims.compact) 12.dp else 20.dp
+                        )
+                )
+            }
+
             // ------------------------------------------------------ Toast bildirimi
             if (toast != null) {
                 Box(
@@ -615,4 +652,11 @@ fun RMediaScreen(viewModel: RMediaViewModel) {
             }
         )
     }
+}
+
+/** İç içe Context sarmalayıcılarından çağıran Activity'yi bulur. */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

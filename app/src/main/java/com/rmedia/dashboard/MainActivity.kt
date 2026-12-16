@@ -58,6 +58,16 @@ class MainActivity : ComponentActivity() {
                 RMediaScreen(viewModel = viewModel)
             }
         }
+
+        // Uygulama açılışında GitHub Releases'i arka planda sessizce kontrol et;
+        // yeni sürüm varsa ekranın üstünde tek dokunuşluk güncelleme bildirimi belirir.
+        viewModel.checkForUpdatesOnLaunch()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Uygulamaya geri dönüldüğünde de (örn. uzun süre sonra) sessiz kontrol yap.
+        viewModel.checkForUpdatesOnLaunch()
     }
 
     /** Split-screen / çoklu pencere modu değişikliğinde ViewModel'i güncelle. */

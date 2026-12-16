@@ -257,4 +257,15 @@ class RMediaLogicTest {
         assertTrue(RmDimens.forSize(892.dp, 411.dp).compact)
         assertTrue(RmDimens.forSize(700.dp, 800.dp).compact)
     }
+
+    @Test
+    fun updateVersionComparison_detectsNewerAndIgnoresSameOrOlder() {
+        assertTrue(com.rmedia.dashboard.system.UpdateManager.isNewerVersion("1.0.1", "1.0.0"))
+        assertTrue(com.rmedia.dashboard.system.UpdateManager.isNewerVersion("v1.1.0", "1.0.9"))
+        assertTrue(com.rmedia.dashboard.system.UpdateManager.isNewerVersion("1.10.0", "1.9.9"))
+        assertFalse(com.rmedia.dashboard.system.UpdateManager.isNewerVersion("1.0.1", "1.0.1"))
+        assertFalse(com.rmedia.dashboard.system.UpdateManager.isNewerVersion("v1.0.0", "1.0.0"))
+        assertFalse(com.rmedia.dashboard.system.UpdateManager.isNewerVersion("1.0.0", "1.0.1"))
+        assertEquals(0, com.rmedia.dashboard.system.UpdateManager.compareVersionNames("1.0.1-debug", "v1.0.1"))
+    }
 }

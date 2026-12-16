@@ -1908,6 +1908,13 @@ internal fun PermissionsTabContent(
     activity: android.app.Activity? = null
 ) {
     val compact = dims.compact
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    val currentVersionName = remember(appContext) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.0.0"
+    }
     val mediaGranted = audioGranted && videoGranted
     val requestMedia = onRequestMedia ?: onRequestAudio
     Column(
@@ -2113,7 +2120,7 @@ internal fun PermissionsTabContent(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Mevcut sürüm: v1.0.0 • GitHub Releases üzerinden güncelleme kontrolü",
+                            text = "Mevcut sürüm: v$currentVersionName • GitHub Releases üzerinden güncelleme kontrolü",
                             color = RmTextSecondary,
                             fontSize = if (compact) 9.sp else 10.5.sp,
                             style = TextStyle(lineHeight = if (compact) 11.sp else 14.sp)
@@ -2252,7 +2259,7 @@ internal fun PermissionsTabContent(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "v1.0.0 - En son sürümü kullanıyorsunuz",
+                                    text = "v$currentVersionName - En son sürümü kullanıyorsunuz",
                                     color = RmTextSecondary,
                                     fontSize = if (compact) 8.5.sp else 10.sp
                                 )

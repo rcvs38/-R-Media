@@ -1,22 +1,15 @@
 package com.rmedia.dashboard.system
 
 import android.app.Activity
-import android.app.DownloadManager
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import androidx.core.content.FileProvider
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.ResponseBody
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
@@ -42,8 +35,6 @@ class UpdateManager private constructor(
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
-
-    private val jsonMediaType = "application/json; charset=utf-8".toMediaTypeOrNull()
 
     data class ReleaseInfo(
         val tagName: String,
@@ -87,19 +78,19 @@ class UpdateManager private constructor(
         try {
             val jsonObj = org.json.JSONObject(json)
 
-            val tagName = jsonObj.getString("tag_name")
-            val releaseNotes = jsonObj.getString("body")
-            val publishedAt = jsonObj.getString("published_at")
-            val isPrerelease = jsonObj.getBoolean("prerelease")
+            val tagName = jsonObj.optString("tag_name").trim()
+            val releaseNotes = jsonObj.optString("body", "").trim()
+            val publishedAt = jsonObj.optString("published_at")
+            val isPrerelease = jsonObj.optBoolean("prerelease", false)
 
             // APK asset'ini bul
-            val assets = jsonObj.getJSONArray("assets")
+            val assets = jsonObj.optJSONArray("assets") ?: org.json.JSONArray()
             var apkDownloadUrl = ""
             for (i in 0 until assets.length()) {
-                val asset = assets.getJSONObject(i)
-                val name = asset.getString("name")
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name")
                 if (name.endsWith(".apk", ignoreCase = true)) {
-                    apkDownloadUrl = asset.getString("browser_download_url")
+                    apkDownloadUrl = asset.optString("browser_download_url")
                     break
                 }
             }
@@ -107,8 +98,11 @@ class UpdateManager private constructor(
                 return UpdateResult.Error("Release'de APK dosyası bulunamadı")
             }
 
-            // Versiyon bilgilerini çıkar (tag_name: v1.0.0 veya 1.0.0 formatında olabilir)
-            val versionName = tagName.removePrefix("v").removePrefix("V")
+            // Sürüm adını tag'den çıkar (v1.0.1 / V1.0.1 / 1.0.1)
+            val versionName = tagName.removePrefix("v").removePrefix("V").trim()
+            if (versionName.isBlank()) {
+                return UpdateResult.Error("Release sürüm etiketi okunamadı")
+            }
             val versionCode = versionNameToCode(versionName)
 
             val release = ReleaseInfo(
@@ -121,8 +115,9 @@ class UpdateManager private constructor(
                 isPrerelease = isPrerelease
             )
 
-            // Versiyon karşılaştırması
-            if (versionCode > currentVersionCode) {
+            // Sürüm karşılaştırması: yalnızca GitHub'daki sürüm mevcut sürümden
+            // anlamsal olarak yeniyse güncelleme öner (aynı sürümde sonsuz döngü olmaz).
+            if (isNewerVersion(versionName, currentVersionName)) {
                 return UpdateResult.UpdateAvailable(release)
             } else {
                 return UpdateResult.UpToDate
@@ -132,7 +127,7 @@ class UpdateManager private constructor(
         }
     }
 
-    private fun versionNameToCode(versionName: String): Int {
+    internal fun versionNameToCode(versionName: String): Int {
         // "1.0.0" -> 10000, "1.2.3" -> 10203 formatında basit bir kod üretimi
         val parts = versionName.split(".").map { it.toIntOrNull() ?: 0 }
         var code = 0
@@ -198,6 +193,7 @@ class UpdateManager private constructor(
                 // Kurulum Intent'i
                 val installIntent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(apkUri, "application/vnd.android.package-archive")
+                    clipData = ClipData.newRawUri("apk", apkUri)
                     flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -240,6 +236,36 @@ class UpdateManager private constructor(
 
         fun resetInstance() {
             INSTANCE = null
+        }
+
+        /**
+         * Sürüm adlarını (v1.0.1 / 1.0.1 / 1.0.1-debug) sayısal parçalarına göre karşılaştırır.
+         * Dönüş: >0 ise [candidate] daha yeni, 0 eşit, <0 ise [candidate] daha eski.
+         */
+        internal fun compareVersionNames(candidate: String, current: String): Int {
+            val a = parseVersionParts(candidate)
+            val b = parseVersionParts(current)
+            val size = maxOf(a.size, b.size)
+            for (i in 0 until size) {
+                val left = a.getOrElse(i) { 0 }
+                val right = b.getOrElse(i) { 0 }
+                if (left != right) return left.compareTo(right)
+            }
+            return 0
+        }
+
+        internal fun isNewerVersion(candidate: String, current: String): Boolean =
+            compareVersionNames(candidate, current) > 0
+
+        private fun parseVersionParts(version: String): List<Int> {
+            val cleaned = version.trim()
+                .removePrefix("v")
+                .removePrefix("V")
+                .substringBefore('-')
+                .substringBefore('+')
+            return cleaned.split('.')
+                .mapNotNull { it.trim().toIntOrNull() }
+                .ifEmpty { listOf(0) }
         }
     }
 }
