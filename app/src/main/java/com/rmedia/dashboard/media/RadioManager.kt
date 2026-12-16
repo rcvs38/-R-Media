@@ -7,109 +7,62 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
-data class RadioStation(
-    val id: String,
-    val name: String,
-    val genre: String,
-    val url: String,
-    val accentStart: Long,
-    val accentEnd: Long
-)
-
-data class RadioUiState(
-    val station: RadioStation? = null,
-    val isPlaying: Boolean = false,
-    val isBuffering: Boolean = false,
-    val error: String? = null
-)
-
-/** Radyo ekranı için internet üzerinden canlı yayın çalar. */
+/** RadioManager: Canlı radyo yayını yönetimi (Radio-Browser API entegrasyonlu). */
 class RadioManager(context: Context) {
 
-    val stations: List<RadioStation> = listOf(
-        RadioStation(
-            id = "hr3",
-            name = "hr3",
-            genre = "Pop & Rock · Frankfurt",
-            url = "https://dispatcher.rndfnk.com/hr/hr3/live/mp3/128/stream.mp3",
-            accentStart = 0xFFE64A19,
-            accentEnd = 0xFFD81B60
-        ),
-        RadioStation(
-            id = "ffh",
-            name = "Radio FFH",
-            genre = "Hit Müzik · Frankfurt",
-            url = "https://streams.ffh.de/radioffh/mp3/hqlivestream.mp3",
-            accentStart = 0xFFFF8F00,
-            accentEnd = 0xFFE53935
-        ),
-        RadioStation(
-            id = "hr1",
-            name = "hr1",
-            genre = "Haber & Müzik · Hessen",
-            url = "https://dispatcher.rndfnk.com/hr/hr1/live/mp3/128/stream.mp3",
-            accentStart = 0xFF1565C0,
-            accentEnd = 0xFF00838F
-        ),
-        RadioStation(
-            id = "planet",
-            name = "planet radio",
-            genre = "Rock & Alternatif",
-            url = "https://streams.ffh.de/planetradio/mp3/hqlivestream.mp3",
-            accentStart = 0xFF4527A0,
-            accentEnd = 0xFF1565C0
-        ),
-        RadioStation(
-            id = "harmony",
-            name = "Harmony FM",
-            genre = "Soft Pop & Chill",
-            url = "https://streams.ffh.de/harmonyfm/mp3/hqlivestream.mp3",
-            accentStart = 0xFF00897B,
-            accentEnd = 0xFF2E7D32
-        ),
-        RadioStation(
-            id = "powerturk",
-            name = "Power Türk",
-            genre = "Türkçe Pop",
-            url = "https://listen.powerapp.com.tr/powerturk/mpeg/icecast.audio",
-            accentStart = 0xFFD81B60,
-            accentEnd = 0xFF6A1B9A
-        ),
-        RadioStation(
-            id = "paradise",
-            name = "Radio Paradise",
-            genre = "Mellow Mix · Dünya",
-            url = "https://stream.radioparadise.com/mp3-128",
-            accentStart = 0xFF0277BD,
-            accentEnd = 0xFF00ACC1
-        ),
-        RadioStation(
-            id = "fip",
-            name = "FIP",
-            genre = "Eclectic · Paris",
-            url = "https://icecast.radiofrance.fr/fip-midfi.mp3",
-            accentStart = 0xFFC2185B,
-            accentEnd = 0xFFE64A19
-        )
-    )
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val repo = RadioRepository()
 
-    /** Müzik çalmaya başladığında radyoyu duraklatmak için RMediaApp tarafından bağlanır. */
-    var onPlaybackStarted: (() -> Unit)? = null
+    /** Tüm istasyonları tutan akış (filtrelenecek). */
+    private val _allStations = MutableStateFlow<List<RadioStation>>(emptyList())
+    val allStations: StateFlow<List<RadioStation>> = _allStations.asStateFlow()
 
+    /** Şu an seçili filtre. */
+    enum class FilterType { TURKEY, GERMANY, WORLD, FAVORITES, SEARCH }
+
+    private val _currentFilter = MutableStateFlow<FilterType>(FilterType.TURKEY)
+    val currentFilter: StateFlow<FilterType> = _currentFilter.asStateFlow()
+
+    /** Arama sorgusu. */
+    private val _searchQuery = MutableStateFlow<String>("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    /** Filtrelenmiş istasyon listesi. */
+    private val _filteredStations = MutableStateFlow<List<RadioStation>>(emptyList())
+    val filteredStations: StateFlow<List<RadioStation>> = _filteredStations.asStateFlow()
+
+    /** Yükleniyor durumu. */
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    /** Yükleme hatası. */
+    private val _loadError = MutableStateFlow<String?>(null)
+    val loadError: StateFlow<String?> = _loadError.asStateFlow()
+
+    /** Oynatma durumu. */
     private val _state = MutableStateFlow(RadioUiState())
     val state: StateFlow<RadioUiState> = _state.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-    private val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext).build().apply {
+    /** Müzik çalmaya başladığında radyoyu duraklatmak için RMediaApp tarafından bağlanır. */
+    var onPlaybackStarted: (() -> Unit)? = null
+
+    private val player: ExoPlayer = ExoPlayer.Builder(appContext).build().apply {
         setAudioAttributes(
             AudioAttributes.Builder()
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -148,6 +101,121 @@ class RadioManager(context: Context) {
         })
     }
 
+    init {
+        // Başlangıçta Türkiye istasyonlarını yükle
+        loadStationsForFilter(FilterType.TURKEY)
+    }
+
+    /** Filtreyi değiştir ve istasyonları yükle. */
+    fun setFilter(filter: FilterType) {
+        _currentFilter.value = filter
+        _searchQuery.value = ""
+        loadStationsForFilter(filter)
+    }
+
+    /** Arama sorgusunu ayarla ve filtrele. */
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+        if (query.isNotBlank()) {
+            _currentFilter.value = FilterType.SEARCH
+            searchStations(query)
+        } else {
+            loadStationsForFilter(_currentFilter.value)
+        }
+    }
+
+    /** Seçili filtre için istasyonları yükle. */
+    private fun loadStationsForFilter(filter: FilterType) {
+        _isLoading.value = true
+        _loadError.value = null
+
+        scope.launch {
+            val result = when (filter) {
+                FilterType.TURKEY -> repo.getTurkeyStations()
+                FilterType.GERMANY -> repo.getGermanyStations()
+                FilterType.WORLD -> repo.getWorldStations()
+                FilterType.FAVORITES -> repo.getFavoriteStationsDetails()
+                FilterType.SEARCH -> {
+                    // Search filtresi ayrı handle ediliyor
+                    Result.success(emptyList())
+                }
+            }
+
+            result.onSuccess { stations ->
+                _allStations.value = stations
+                _filteredStations.value = stations
+                _isLoading.value = false
+            }.onFailure { error ->
+                _loadError.value = "İstasyonlar yüklenemedi: ${error.message}"
+                _isLoading.value = false
+                _allStations.value = emptyList()
+                _filteredStations.value = emptyList()
+            }
+        }
+    }
+
+    /** Arama yap. */
+    private fun searchStations(query: String) {
+        _isLoading.value = true
+        _loadError.value = null
+
+        val currentFilter = _currentFilter.value
+        val countryCode = when (currentFilter) {
+            FilterType.TURKEY -> "TR"
+            FilterType.GERMANY -> "DE"
+            else -> null
+        }
+
+        scope.launch {
+            repo.searchStations(query, countryCode = countryCode).onSuccess { stations ->
+                _filteredStations.value = stations
+                _isLoading.value = false
+            }.onFailure { error ->
+                _loadError.value = "Arama başarısız: ${error.message}"
+                _isLoading.value = false
+                _filteredStations.value = emptyList()
+            }
+        }
+    }
+
+    /** Favori durumunu değiştir. */
+    fun toggleFavorite(station: RadioStation) {
+        repo.toggleFavorite(station)
+        // Favori filtresiyse listeyi yenile
+        if (_currentFilter.value == FilterType.FAVORITES) {
+            loadStationsForFilter(FilterType.FAVORITES)
+        }
+    }
+
+    /** İstasyon favorilerde mi? */
+    fun isFavorite(station: RadioStation): Boolean = repo.isFavorite(station)
+
+    /** Tüm istasyonları getir (RadioScreen için). */
+    fun getAllStations(): List<RadioStation> = _allStations.value
+
+    /** Filtrelenmiş istasyonları getir (RadioScreen için). */
+    fun getFilteredStations(): List<RadioStation> = _filteredStations.value
+
+    /** İstasyon çal. */
+    fun play(station: RadioStation) {
+        onPlaybackStarted?.invoke()
+        _state.value = RadioUiState(station = station, isPlaying = true, isBuffering = true, error = null)
+        scope.launch {
+            try {
+                val mediaItem = MediaItem.Builder()
+                    .setUri(station.url)
+                    .setMediaId(station.id)
+                    .build()
+                player.setMediaItem(mediaItem)
+                player.prepare()
+                player.playWhenReady = true
+            } catch (e: Exception) {
+                _state.value = RadioUiState(station = station, error = "Oynatıcı başlatılamadı.")
+            }
+        }
+    }
+
+    /** İstasyonu aç/kapat (toggle). */
     fun toggle(station: RadioStation) {
         val current = _state.value
         if (current.station?.id == station.id && player.playbackState != Player.STATE_IDLE) {
@@ -164,16 +232,29 @@ class RadioManager(context: Context) {
         play(station)
     }
 
-    fun play(station: RadioStation) {
-        onPlaybackStarted?.invoke()
-        _state.value = RadioUiState(station = station, isPlaying = true, isBuffering = true, error = null)
-        runCatching {
-            player.setMediaItem(MediaItem.Builder().setUri(station.url).setMediaId(station.id).build())
-            player.prepare()
-            player.playWhenReady = true
-        }.onFailure {
-            _state.value = RadioUiState(station = station, error = "Oynatıcı başlatılamadı.")
+    /** Sesli komut için radyo çal (isim/şehir ile ara). */
+    fun playByVoiceCommand(query: String): Boolean {
+        // Önce cache'de ara
+        val allStations = _allStations.value
+        val match = allStations.firstOrNull { station ->
+            val searchText = "${station.name} ${station.genre}".lowercase()
+            val q = query.lowercase()
+            searchText.contains(q)
         }
+
+        if (match != null) {
+            play(match)
+            return true
+        }
+
+        // Cache'de yoksa API'de ara
+        scope.launch {
+            repo.searchStations(query).onSuccess { stations ->
+                val match = stations.firstOrNull()
+                match?.let { play(it) }
+            }
+        }
+        return false
     }
 
     fun pause() {
@@ -183,7 +264,24 @@ class RadioManager(context: Context) {
         }
     }
 
+    /** Mevcut çalan istasyonu durdur. */
+    fun stop() {
+        if (player.playbackState != Player.STATE_IDLE) {
+            player.stop()
+            _state.value = RadioUiState()
+        }
+    }
+
     fun release() {
+        (scope.coroutineContext[Job] as? Job)?.cancel()
         player.release()
     }
 }
+
+/** Radyo arayüz durumu. */
+data class RadioUiState(
+    val station: RadioStation? = null,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val error: String? = null
+)

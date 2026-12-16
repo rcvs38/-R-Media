@@ -23,8 +23,8 @@ android {
         applicationId = "com.rmedia.dashboard"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.1.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -126,6 +126,9 @@ dependencies {
 
     // HTTP istemcisi (GitHub API ve APK indirme için)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // JSON parsing (Radio-Browser API)
+    implementation("com.google.code.gson:gson:2.11.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

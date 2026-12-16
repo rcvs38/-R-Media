@@ -23,6 +23,14 @@ data class MusicCommand(
 )
 
 /**
+ * Radyo komutu (Radio-Browser API için).
+ */
+data class RadioCommand(
+    val query: String,
+    val wantsPlay: Boolean = true
+)
+
+/**
  * Türkçe doğal dildeki sesli komutları sınıflandırır.
  *
  * Altın kural: "çal" kelimesi "çaldır" ile karıştırılmamalıdır.
@@ -89,10 +97,23 @@ object TurkishNaturalCommandParser {
         normalize(text).split(' ').filter { it.isNotBlank() }
 
     /**
+     * Cümle bir radyo komutu mu? (radyo, fm, istasyon, frekans, station, radio kelimeleri içerir).
+     */
+    fun isRadioIntent(rawCommand: String): Boolean {
+        val words = normalizedWords(rawCommand)
+        if (words.isEmpty()) return false
+
+        val radioStems = listOf("radyo", "fm", "istasyon", "frekans", "station", "radio")
+        return words.any { word -> radioStems.any { stem -> word.startsWith(stem) } }
+    }
+
+    /**
      * Cümle bir müzik komutu mu? (şarkı / müzik / parça / spotify / youtube / dinle içerir
-     * veya "çal" ile biter). "çaldır" bu kontrolün dışındadır.
+     * veya "çal" ile biter). "çaldır" ve radyo bu kontrolün dışındadır.
      */
     fun isMusicIntent(rawCommand: String): Boolean {
+        if (isRadioIntent(rawCommand)) return false
+
         val words = normalizedWords(rawCommand)
         if (words.isEmpty()) return false
 
@@ -117,9 +138,10 @@ object TurkishNaturalCommandParser {
         return contactMessagePatterns.any { it.containsMatchIn(norm) }
     }
 
-    /** Rehber erişimi gerektiren komut mu? Müzik komutları her zaman hariçtir. */
+    /** Rehber erişimi gerektiren komut mu? Müzik ve radyo komutları her zaman hariçtir. */
     fun isContactIntent(rawCommand: String): Boolean {
         if (isMusicIntent(rawCommand)) return false
+        if (isRadioIntent(rawCommand)) return false
         return isContactCallCommand(rawCommand) || isContactMessageCommand(rawCommand)
     }
 
@@ -220,5 +242,54 @@ object TurkishNaturalCommandParser {
             if (score > best) best = score
         }
         return best
+    }
+
+    /**
+     * Radyo komutunu ayrıştırır. Radyo niyeti yoksa null döner.
+     * "Kral FM aç", "TRT FM çal", "SWR3 çal", "Radyo aç" gibi komutlar.
+     */
+    fun parseRadioCommand(rawCommand: String): RadioCommand? {
+        if (!isRadioIntent(rawCommand)) return null
+
+        val words = normalizedWords(rawCommand)
+        val wantsPlay = words.any { word ->
+            word == "cal" ||
+                word == "calin" ||
+                word == "oynat" ||
+                word == "baslat" ||
+                word == "ac" ||
+                word == "acil" ||
+                word.startsWith("calar") ||
+                word.startsWith("oynat")
+        }
+
+        // Sorguyu çıkar (radyo/istasyon/fm/frekans/station/radio kelimelerini ve filler kelimeleri at)
+        val query = extractRadioQuery(rawCommand)
+
+        return RadioCommand(query = query, wantsPlay = wantsPlay || query.isNotBlank())
+    }
+
+    private fun extractRadioQuery(rawCommand: String): String {
+        val rawTokens = rawCommand.trim().split(Regex("\\s+"))
+        val kept = ArrayList<String>()
+        val radioStopWords = setOf("radyo", "fm", "istasyon", "frekans", "station", "radio",
+            "cal", "calin", "oynat", "baslat", "ac", "acil", "calar", "oynat",
+            "su", "bu", "bi", "bir", "bana", "beni", "lutfen", "hadi", "haydi",
+            "simdi", "hemen", "acil", "ac", "acar", "misin", "misiniz", "musun", "musunuz",
+            "da", "de", "dan", "den", "ki", "i", "u", "yi", "yu", "in", "un", "e", "a",
+            "ye", "ya", "et", "eder", "edebilir", "bi", "tane", "adli", "isimli")
+
+        for (rawToken in rawTokens) {
+            val token = rawToken.trim { !it.isLetterOrDigit() && it != '\'' && it != '’' }
+            if (token.isBlank()) continue
+
+            val normWords = normalize(token).split(' ').filter { it.isNotBlank() }
+            if (normWords.isEmpty() || normWords.all { it in radioStopWords }) continue
+
+            val base = token.substringBefore('\'').substringBefore('’')
+                .trim { !it.isLetterOrDigit() }
+            if (base.isNotBlank()) kept += base
+        }
+        return kept.joinToString(" ").trim()
     }
 }

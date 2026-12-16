@@ -1,23 +1,22 @@
 package com.rmedia.dashboard.ui.screens
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,14 +27,22 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,15 +52,26 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rmedia.dashboard.R
+import com.rmedia.dashboard.media.RadioManager
 import com.rmedia.dashboard.media.RadioStation
 import com.rmedia.dashboard.media.RadioUiState
 import com.rmedia.dashboard.ui.RMediaViewModel
@@ -65,6 +83,7 @@ import com.rmedia.dashboard.ui.theme.RmPanelRaised
 import com.rmedia.dashboard.ui.theme.RmTextPrimary
 import com.rmedia.dashboard.ui.theme.RmTextSecondary
 import com.rmedia.dashboard.ui.theme.RmTextTertiary
+import com.rmedia.dashboard.ui.theme.RmBrandRed
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -73,141 +92,414 @@ fun RadioScreen(
     viewModel: RMediaViewModel,
     dims: RmDimens
 ) {
-    val state by viewModel.radio.state.collectAsStateWithLifecycle()
+    val radio = viewModel.radio
+    val state by radio.state.collectAsStateWithLifecycle()
+    val filteredStations by radio.filteredStations.collectAsStateWithLifecycle()
+    val allStations by radio.allStations.collectAsStateWithLifecycle()
+    val isLoading by radio.isLoading.collectAsStateWithLifecycle()
+    val loadError by radio.loadError.collectAsStateWithLifecycle()
+    val currentFilter by radio.currentFilter.collectAsStateWithLifecycle()
+    val searchQuery by radio.searchQuery.collectAsStateWithLifecycle()
+    val favorites by radio.repo.favorites.collectAsStateWithLifecycle()
+
     RadioContent(
         state = state,
-        stations = viewModel.radio.stations,
+        stations = filteredStations,
+        allStations = allStations,
+        isLoading = isLoading,
+        loadError = loadError,
+        currentFilter = currentFilter,
+        searchQuery = searchQuery,
+        favorites = favorites,
         dims = dims,
-        onToggle = { station -> viewModel.radio.toggle(station) }
+        onToggle = { station -> radio.toggle(station) },
+        onFilterChange = { filter -> radio.setFilter(filter) },
+        onSearchChange = { query -> radio.setSearchQuery(query) },
+        onFavoriteToggle = { station -> radio.toggleFavorite(station) },
+        isFavorite = { station -> radio.isFavorite(station) }
     )
 }
 
-/** Radyo ekranının ViewModel'siz hali; @Preview ve testlerde kullanılır. */
+/** Radyo ekranının ana içeriği. */
 @Composable
 internal fun RadioContent(
     state: RadioUiState,
     stations: List<RadioStation>,
+    allStations: List<RadioStation>,
+    isLoading: Boolean,
+    loadError: String?,
+    currentFilter: RadioManager.FilterType,
+    searchQuery: String,
+    favorites: Set<String>,
     dims: RmDimens,
-    onToggle: (RadioStation) -> Unit
+    onToggle: (RadioStation) -> Unit,
+    onFilterChange: (RadioManager.FilterType) -> Unit,
+    onSearchChange: (String) -> Unit,
+    onFavoriteToggle: (RadioStation) -> Unit,
+    isFavorite: (RadioStation) -> Boolean
 ) {
     val compact = dims.compact
     val current = state.station
+    var searchText by remember { mutableStateOf(searchQuery) }
 
-    Column(
+    androidx.compose.foundation.layout.Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(dims.contentPadding),
         verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
     ) {
         // ---------------------------------------------- Şimdi çalan radyo
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(if (compact) 14.dp else 17.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = if (current != null) {
-                            listOf(Color(current.accentStart).copy(alpha = 0.80f), Color(current.accentEnd).copy(alpha = 0.62f), Color(0xFF1A1F3E))
-                        } else {
-                            listOf(Color(0xFF2A2148), Color(0xFF1A1F3E))
-                        },
-                        start = Offset.Zero,
-                        end = Offset.Infinite
-                    )
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(if (compact) 14.dp else 17.dp))
-                .padding(
-                    horizontal = if (compact) 11.dp else 15.dp,
-                    vertical = if (compact) 8.dp else 11.dp
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(if (compact) 36.dp else 46.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.28f))
-                    .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Radio,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(if (compact) 19.dp else 24.dp)
-                )
-            }
-            Spacer(Modifier.width(if (compact) 9.dp else 12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = when {
-                        current == null -> "Canlı Radyo"
-                        state.isBuffering -> "${current.name} · Bağlanıyor…"
-                        state.isPlaying -> "${current.name} · Canlı"
-                        else -> "${current.name} · Duraklatıldı"
+        NowPlayingCard(
+            state = state,
+            current = current,
+            compact = compact,
+            dims = dims
+        )
+
+        // ---------------------------------------------------- Filtre sekmeleri
+        FilterTabs(
+            currentFilter = currentFilter,
+            compact = compact,
+            favoritesCount = favorites.size,
+            onFilterChange = onFilterChange
+        )
+
+        // ---------------------------------------------------- Arama çubuğu
+        SearchBar(
+            searchText = searchText,
+            compact = compact,
+            onSearchChange = { text ->
+                searchText = text
+                onSearchChange(text)
+            },
+            onClear = { searchText = ""; onSearchChange("") }
+        )
+
+        // ---------------------------------------------------- Yükleme / hata / liste
+        if (isLoading) {
+            LoadingIndicator(compact = compact, modifier = Modifier.fillMaxSize())
+        } else if (loadError != null) {
+            ErrorMessage(
+                message = loadError,
+                compact = compact,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            StationGrid(
+                stations = stations,
+                currentStation = current,
+                isPlaying = state.isPlaying,
+                isBuffering = state.isBuffering,
+                compact = compact,
+                dims = dims,
+                isFavorite = isFavorite,
+                onStationClick = onToggle,
+                onFavoriteClick = onFavoriteToggle
+            )
+        }
+    }
+}
+
+/** Şimdi çalan radyo kartı. */
+@Composable
+private fun NowPlayingCard(
+    state: RadioUiState,
+    current: RadioStation?,
+    compact: Boolean,
+    dims: RmDimens
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(if (compact) 14.dp else 17.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = if (current != null) {
+                        listOf(Color(current.accentStart).copy(alpha = 0.80f), Color(current.accentEnd).copy(alpha = 0.62f), Color(0xFF1A1F3E))
+                    } else {
+                        listOf(Color(0xFF2A2148), Color(0xFF1A1F3E))
                     },
-                    color = Color.White,
-                    fontSize = if (compact) 12.5.sp else 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(lineHeight = if (compact) 15.sp else 19.sp)
+                    start = Offset.Zero,
+                    end = Offset.Infinite
                 )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(if (compact) 14.dp else 17.dp))
+            .padding(
+                horizontal = if (compact) 11.dp else 15.dp,
+                vertical = if (compact) 8.dp else 11.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(if (compact) 36.dp else 46.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.28f))
+                .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Radio,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(if (compact) 19.dp else 24.dp)
+            )
+        }
+        Spacer(Modifier.width(if (compact) 9.dp else 12.dp))
+        androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = when {
+                    current == null -> "Canlı Dünya Radyosu"
+                    state.isBuffering -> "${current.name} · Bağlanıyor…"
+                    state.isPlaying -> "${current.name} · Canlı"
+                    else -> "${current.name} · Duraklatıldı"
+                },
+                color = Color.White,
+                fontSize = if (compact) 12.5.sp else 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(lineHeight = if (compact) 15.sp else 19.sp)
+            )
+            Text(
+                text = state.error ?: current?.genre ?: "Ülke/filtre seçin ve bir istasyona dokunun",
+                color = if (state.error != null) Color(0xFFFFD0D6) else Color.White.copy(alpha = 0.78f),
+                fontSize = if (compact) 9.5.sp else 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(lineHeight = if (compact) 12.sp else 15.sp)
+            )
+            if (current != null) {
                 Text(
-                    text = state.error ?: current?.genre ?: "Bir istasyon seç ve dinlemeye başla",
-                    color = if (state.error != null) Color(0xFFFFD0D6) else Color.White.copy(alpha = 0.78f),
-                    fontSize = if (compact) 9.5.sp else 11.5.sp,
-                    fontWeight = FontWeight.Medium,
+                    text = "${current.countryFlag} ${current.bitrateDisplay}",
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = if (compact) 8.sp else 9.5.sp,
+                    fontWeight = FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(lineHeight = if (compact) 12.sp else 15.sp)
+                    style = TextStyle(lineHeight = if (compact) 10.sp else 12.sp)
                 )
-            }
-            if (state.isBuffering) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(if (compact) 18.dp else 22.dp)
-                )
-            } else if (state.isPlaying) {
-                RadioEqualizer(compact = compact)
             }
         }
+        if (state.isBuffering) {
+            CircularProgressIndicator(
+                color = Color.White,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(if (compact) 18.dp else 22.dp)
+            )
+        } else if (state.isPlaying) {
+            RadioEqualizer(compact = compact)
+        }
+    }
+}
 
-        // ---------------------------------------------------- İstasyon listesi
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
-            contentPadding = PaddingValues(bottom = 2.dp)
-        ) {
-            items(stations, key = { it.id }) { station ->
-                StationCard(
-                    station = station,
-                    isActive = current?.id == station.id,
-                    isPlaying = current?.id == station.id && state.isPlaying,
-                    isBuffering = current?.id == station.id && state.isBuffering,
-                    compact = compact,
-                    onClick = { onToggle(station) }
-                )
+/** Filtre sekmeleri: Türkiye, Almanya, Dünya, Favoriler. */
+@Composable
+private fun FilterTabs(
+    currentFilter: RadioManager.FilterType,
+    compact: Boolean,
+    favoritesCount: Int,
+    onFilterChange: (RadioManager.FilterType) -> Unit
+) {
+    val tabs = listOf(
+        RadioManager.FilterType.TURKEY to "🇹🇷 Türkiye",
+        RadioManager.FilterType.GERMANY to "🇩🇪 Almanya",
+        RadioManager.FilterType.WORLD to "🌍 Dünya",
+        RadioManager.FilterType.FAVORITES to "⭐ Favoriler ($favoritesCount)"
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
+    ) {
+        tabs.forEach { (filter, label) ->
+            val isSelected = currentFilter == filter
+            FilterTab(
+                label = label,
+                selected = isSelected,
+                compact = compact,
+                onClick = { onFilterChange(filter) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterTab(
+    label: String,
+    selected: Boolean,
+    compact: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(if (compact) 10.dp else 12.dp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .clip(shape)
+            .background(if (selected) Color(RmAccent.value) else Color(0xFF1E2440))
+            .border(1.dp, if (selected) Color.White.copy(alpha = 0.3f) else RmBorderSoft, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 4.dp else 6.dp)
+            .semantics { contentDescription = "$label filtresi${if (selected) " seçili" else ""}" }
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.85f),
+            fontSize = if (compact) 10.sp else 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(lineHeight = if (compact) 13.sp else 15.sp),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+/** Arama çubuğu. */
+@Composable
+private fun SearchBar(
+    searchText: String,
+    compact: Boolean,
+    onSearchChange: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    val shape = RoundedCornerShape(if (compact) 10.dp else 12.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color(0xFF1E2440))
+            .border(1.dp, RmBorderSoft, shape)
+            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 4.dp else 6.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Search,
+            contentDescription = null,
+            tint = RmTextSecondary,
+            modifier = Modifier.size(if (compact) 18.dp else 22.dp).padding(end = 8.dp)
+        )
+        OutlinedTextField(
+            value = searchText,
+            onValueChange = onSearchChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (compact) 32.dp else 40.dp),
+            singleLine = true,
+            label = { Text("İstasyon / şehir ara (ör. İstanbul, Kral, TRT, SWR3)...", color = RmTextSecondary, fontSize = if (compact) 11.sp else 13.sp) },
+            visualTransformation = VisualTransformation.None,
+            textStyle = androidx.compose.ui.text.TextStyle(fontSize = if (compact) 12.sp else 14.sp, color = Color.White)
+        )
+        if (searchText.isNotBlank()) {
+            IconButton(onClick = onClear) {
+                Icon(Icons.Filled.Search, contentDescription = "Temizle", tint = RmTextSecondary, modifier = Modifier.size(if (compact) 18.dp else 22.dp))
             }
         }
     }
 }
 
+/** Yükleniyor göstergesi. */
+@Composable
+private fun LoadingIndicator(compact: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.layout.Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
+        ) {
+            CircularProgressIndicator(color = RmAccent, strokeWidth = 3.dp, modifier = Modifier.size(if (compact) 28.dp else 36.dp))
+            Text("İstasyonlar yükleniyor…", color = RmTextSecondary, fontSize = if (compact) 11.sp else 13.sp)
+        }
+    }
+}
+
+/** Hata mesajı. */
+@Composable
+private fun ErrorMessage(message: String, compact: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.layout.Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+            modifier = Modifier.padding(24.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Radio,
+                contentDescription = null,
+                tint = Color(0xFFFF6B6B),
+                modifier = Modifier.size(if (compact) 36.dp else 48.dp)
+            )
+            Text(
+                text = message,
+                color = Color(0xFFFFD0D6),
+                fontSize = if (compact) 11.sp else 13.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                style = TextStyle(lineHeight = if (compact) 14.sp else 17.sp)
+            )
+        }
+    }
+}
+
+/** İstasyon ızgarası (grid). */
+@Composable
+private fun StationGrid(
+    stations: List<RadioStation>,
+    currentStation: RadioStation?,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    compact: Boolean,
+    dims: RmDimens,
+    isFavorite: (RadioStation) -> Boolean,
+    onStationClick: (RadioStation) -> Unit,
+    onFavoriteClick: (RadioStation) -> Unit
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 2.dp)
+    ) {
+        items(stations, key = { it.id }) { station ->
+            StationCard(
+                station = station,
+                isActive = currentStation?.id == station.id,
+                isPlaying = currentStation?.id == station.id && isPlaying,
+                isBuffering = currentStation?.id == station.id && isBuffering,
+                isFavorite = isFavorite(station),
+                compact = compact,
+                onClick = { onStationClick(station) },
+                onFavoriteClick = { onFavoriteClick(station) },
+                dims = dims
+            )
+        }
+    }
+}
+
+/** İstasyon kartı (logo, isim, şehir/ülke, bitrate, favori butonu). */
 @Composable
 private fun StationCard(
     station: RadioStation,
     isActive: Boolean,
     isPlaying: Boolean,
     isBuffering: Boolean,
+    isFavorite: Boolean,
     compact: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onFavoriteClick: () -> Unit,
+    dims: RmDimens
 ) {
     val shape = RoundedCornerShape(if (compact) 12.dp else 15.dp)
     val start = Color(station.accentStart)
     val end = Color(station.accentEnd)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -219,27 +511,26 @@ private fun StationCard(
                 shape = shape
             )
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "${station.name} istasyonunu ${if (isPlaying) "duraklat" else "çal"}" }
+            .semantics { contentDescription = "${station.name} istasyonunu ${if (isPlaying) "duraklat" else "çal"} - ${station.genre}" }
             .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Logo / favicon
         Box(
             modifier = Modifier
-                .size(if (compact) 30.dp else 38.dp)
-                .clip(RoundedCornerShape(if (compact) 9.dp else 11.dp))
+                .size(if (compact) 36.dp else 44.dp)
+                .clip(RoundedCornerShape(if (compact) 8.dp else 10.dp))
                 .background(Brush.linearGradient(listOf(start, end))),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = station.name.take(1).uppercase(),
-                color = Color.White,
-                fontSize = if (compact) 13.sp else 16.sp,
-                fontWeight = FontWeight.ExtraBold,
-                style = TextStyle(lineHeight = if (compact) 15.sp else 19.sp)
+            StationLogo(
+                logoUrl = station.logoUrl,
+                stationName = station.name,
+                size = if (compact) 30.dp else 38.dp
             )
         }
         Spacer(Modifier.width(if (compact) 7.dp else 9.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = station.name,
                 color = Color.White,
@@ -258,8 +549,41 @@ private fun StationCard(
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(lineHeight = if (compact) 10.sp else 12.sp)
             )
+            if (station.bitrate != null) {
+                Text(
+                    text = "${station.countryFlag} ${station.bitrateDisplay}",
+                    color = RmTextTertiary.copy(alpha = 0.7f),
+                    fontSize = if (compact) 7.5.sp else 8.5.sp,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(lineHeight = if (compact) 9.sp else 10.sp)
+                )
+            }
         }
         Spacer(Modifier.width(5.dp))
+        // Favori butonu
+        Box(
+            modifier = Modifier
+                .size(if (compact) 26.dp else 32.dp)
+                .clip(CircleShape)
+                .background(if (isFavorite) Color(RmAccent.value).copy(alpha = 0.9f) else Color(0xFF1E2440))
+                .border(1.dp, if (isFavorite) Color.White.copy(alpha = 0.4f) else RmBorder, CircleShape)
+                .clickable(
+                    role = Role.Button,
+                    onClick = onFavoriteClick
+                )
+                .semantics { contentDescription = if (isFavorite) "Favorilerden çıkar" else "Favorilere ekle" }
+                .padding(if (compact) 2.dp else 3.dp)
+        ) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                contentDescription = null,
+                tint = if (isFavorite) Color.White else RmTextPrimary,
+                modifier = Modifier.size(if (compact) 14.dp else 18.dp)
+            )
+        }
+        Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
         // Oynat / duraklat yuvarlağı
         Box(
             modifier = Modifier
@@ -305,17 +629,88 @@ private fun StationCard(
     }
 }
 
+/** İstasyon logosu (favicon) yükleyici. */
+@Composable
+private fun StationLogo(
+    logoUrl: String?,
+    stationName: String,
+    size: androidx.compose.ui.unit.Dp
+) {
+    var painter by remember(logoUrl) { mutableStateOf<Painter?>(null) }
+    var loadError by remember(logoUrl) { mutableStateOf(false) }
+
+    // Load bitmap in LaunchedEffect without composable calls in try-catch
+    val bitmapHolder = remember(logoUrl) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    
+    androidx.compose.runtime.LaunchedEffect(logoUrl) {
+        if (logoUrl.isNullOrBlank()) return@LaunchedEffect
+        loadError = false
+        try {
+            val url = java.net.URL(logoUrl)
+            val connection = url.openConnection()
+            connection.connectTimeout = 5000
+            connection.readTimeout = 8000
+            val inputStream = connection.getInputStream()
+            val bitmap = android.graphics.BitmapFactory.decodeStream(inputStream)
+            inputStream.close()
+            bitmapHolder.value = bitmap
+        } catch (e: Exception) {
+            loadError = true
+            bitmapHolder.value = null
+        }
+    }
+    
+    // Create painter from bitmap outside of LaunchedEffect
+    val currentBitmap = bitmapHolder.value
+    if (currentBitmap != null && painter == null) {
+        val imageBitmap = currentBitmap.asImageBitmap()
+        painter = remember(imageBitmap) { BitmapPainter(imageBitmap) }
+    }
+
+    val fallbackInitial = stationName.take(1).uppercase()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.Black.copy(alpha = 0.3f)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (painter != null) {
+            androidx.compose.foundation.Image(
+                painter = painter!!,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(6.dp))
+            )
+        } else {
+            Text(
+                text = fallbackInitial,
+                color = Color.White,
+                fontSize = (size.value * 0.45f).sp,
+                fontWeight = FontWeight.ExtraBold,
+                style = TextStyle(lineHeight = (size.value * 0.55f).sp)
+            )
+        }
+    }
+}
+
 /** Çalan radyo için hareketli 4 çubuklu ekolayzır. */
 @Composable
 private fun RadioEqualizer(compact: Boolean) {
-    val transition = rememberInfiniteTransition(label = "radioEq")
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "radioEq")
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = 6.2832f,
-        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(
+            tween(1600, easing = LinearEasing),
+            RepeatMode.Restart
+        ),
         label = "phase"
     )
-    Canvas(
+    androidx.compose.foundation.Canvas(
         modifier = Modifier
             .width(if (compact) 22.dp else 28.dp)
             .height(if (compact) 16.dp else 20.dp)
@@ -338,6 +733,6 @@ private fun RadioEqualizer(compact: Boolean) {
     }
 }
 
-/** Radyo ekranında kullanılmayan ancak başka ekranlarda gerekebilecek sabit renk. */
+/** RadioScreen içinde kullanılmayan ama diğer ekranlarda gerekebilecek sabit renk. */
 @Suppress("unused")
 private val radioIdleTint = RmTextSecondary

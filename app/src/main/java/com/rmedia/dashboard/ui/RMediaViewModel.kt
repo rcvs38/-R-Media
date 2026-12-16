@@ -28,6 +28,7 @@ import com.rmedia.dashboard.contacts.ContactCommand
 import com.rmedia.dashboard.contacts.ContactNameMatcher
 import com.rmedia.dashboard.contacts.MusicCommand
 import com.rmedia.dashboard.contacts.MusicProvider
+import com.rmedia.dashboard.contacts.RadioCommand
 import com.rmedia.dashboard.contacts.TurkishNaturalCommandParser
 import com.rmedia.dashboard.data.AppSlot
 import com.rmedia.dashboard.data.AssistantEngine
@@ -615,9 +616,15 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
             all.contains("parça") || all.contains("parca") ||
             all.contains("spotify") || all.contains("youtube") || all.contains("dinle")
 
+        // Radyo niyeti kontrolü (Radio-Browser API)
+        val radioRelated = candidateTexts.any { TurkishNaturalCommandParser.isRadioIntent(it) } ||
+            TurkishNaturalCommandParser.isRadioIntent(all)
+        val wantsRadio = radioRelated ||
+            all.contains("radyo") || all.contains("fm") || all.contains("istasyon") || all.contains("frekans")
+
         // 2) Rehber komutları: yalnızca "ara", "çaldır", "bağlan", "telefon et" (ve mevcut mesaj fiilleri).
-        // Müzik niyeti varsa rehber ayrıştırıcısı hiç çağrılmaz.
-        val contactCommand = if (!wantsMusic) {
+        // Müzik ve radyo niyeti varsa rehber ayrıştırıcısı hiç çağrılmaz.
+        val contactCommand = if (!wantsMusic && !wantsRadio) {
             candidateTexts.firstNotNullOfOrNull { TurkishNaturalCommandParser.parseContactCommand(it) }
         } else {
             null
@@ -769,6 +776,22 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
+            // Radyo komutları (Radio-Browser API ile canlı dünya radyoları)
+            wantsRadio -> {
+                val radioCommand = candidateTexts.firstNotNullOfOrNull { TurkishNaturalCommandParser.parseRadioCommand(it) }
+                    ?: TurkishNaturalCommandParser.parseRadioCommand(all)
+                if (radioCommand != null) {
+                    handleRadioCommand(radioCommand, all)
+                } else {
+                    // Sadece "radyo" denmişse radyo ekranını aç
+                    stopVideoIfLeaving(RightContent.App(BuiltInApp.RADIO))
+                    _fullscreen.value = false
+                    _content.value = RightContent.App(BuiltInApp.RADIO)
+                    postMessage("Radyo açıldı.")
+                    speech.speak("Radyo açıldı.")
+                }
+            }
+
             all.contains("whatsapp") || all.contains("vat sap") -> {
                 openBuiltIn(BuiltInApp.WHATSAPP, getApplication<Application>())
             }
@@ -798,7 +821,7 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
                 stopVideoIfLeaving(RightContent.App(BuiltInApp.RADIO))
                 _fullscreen.value = false
                 _content.value = RightContent.App(BuiltInApp.RADIO)
-                val defaultStation = radio.stations.firstOrNull()
+                val defaultStation = radio.allStations.value.firstOrNull()
                 defaultStation?.let { radio.play(it) }
                 postMessage("Radyo çalıyor.")
                 speech.speak("Radyoya geçtim.")
@@ -929,6 +952,35 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
             _content.value = RightContent.App(BuiltInApp.MUSIC)
             postMessage("Çalınacak parça bulunamadı. Müzik ekranından dosya veya klasör seçin.")
             speech.speak("Çalınacak parça bulamadım.")
+        }
+    }
+
+    // ------------------------------------------- Radyo çalma (Radio-Browser API)
+    //
+    // "Kral FM aç", "TRT FM çal", "SWR3 çal", "Antenne Bayern aç", "İstanbul radyo" gibi
+    // komutları Radio-Browser API'den istasyon bulup canlı yayını başlatır.
+
+    private fun handleRadioCommand(command: RadioCommand, normalizedAll: String) {
+        // Radyo ekranını aç
+        stopVideoIfLeaving(RightContent.App(BuiltInApp.RADIO))
+        _fullscreen.value = false
+        _content.value = RightContent.App(BuiltInApp.RADIO)
+
+        // Sorgu boşsa sadece radyo ekranını aç
+        if (command.query.isBlank()) {
+            postMessage("Dünya radyoları açıldı. Ülke/filtre seçin veya ara.")
+            speech.speak("Dünya radyoları açıldı.")
+            return
+        }
+
+        // RadioManager'ın sesli komut ile çalma fonksiyonunu kullan
+        val played = radio.playByVoiceCommand(command.query)
+        if (played) {
+            postMessage("Radyo aranıyor: ${command.query}")
+            speech.speak("${command.query} radyosu aranıyor.")
+        } else {
+            postMessage("Radyo bulunamadı: ${command.query}. Listeye bakabilirsin.")
+            speech.speak("${command.query} radyosunu bulamadım.")
         }
     }
 
