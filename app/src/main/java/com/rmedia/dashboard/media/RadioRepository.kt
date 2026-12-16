@@ -46,21 +46,21 @@ class RadioRepository {
     suspend fun getTurkeyStations(limit: Int = 200): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
         val result = api.getStationsByCountry("TR", limit)
         val stations = result.getOrElse { throw it }
-        Result.success(stations.map { it.toRadioStation() }.filter { it.url.isNotBlank() })
+        Result.success(stations.mapNotNull { it.toRadioStation() })
     }
 
     /** Almanya istasyonları (ülke kodu: DE). */
     suspend fun getGermanyStations(limit: Int = 200): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
         val result = api.getStationsByCountry("DE", limit)
         val stations = result.getOrElse { throw it }
-        Result.success(stations.map { it.toRadioStation() }.filter { it.url.isNotBlank() })
+        Result.success(stations.mapNotNull { it.toRadioStation() })
     }
 
     /** Dünya genelinde en popüler istasyonlar. */
     suspend fun getWorldStations(limit: Int = 200): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
         val result = api.getTopStations(limit)
         val stations = result.getOrElse { throw it }
-        Result.success(stations.map { it.toRadioStation() }.filter { it.url.isNotBlank() })
+        Result.success(stations.mapNotNull { it.toRadioStation() })
     }
 
     /** Arama sorgusuna göre istasyonları bul (ülke/kategori filtresi opsiyonel). */
@@ -71,7 +71,7 @@ class RadioRepository {
     ): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
         val result = api.searchStations(query, limit, countryCode = countryCode)
         val stations = result.getOrElse { throw it }
-        Result.success(stations.map { it.toRadioStation() }.filter { it.url.isNotBlank() })
+        Result.success(stations.mapNotNull { it.toRadioStation() })
     }
 
     /** Favori istasyonların tam detaylarını getir (API'den UUID ile). */
@@ -83,19 +83,21 @@ class RadioRepository {
         for (uuid in favIds) {
             val result = api.getStationByUuid(uuid)
             result.onSuccess { station ->
-                station?.let { stations += it.toRadioStation() }
+                station?.toRadioStation()?.let { stations += it }
             }
         }
-        Result.success(stations.filter { it.url.isNotBlank() })
+        Result.success(stations)
     }
 }
 
 /** RadioBrowserStation -> RadioStation dönüşümü. */
-private fun RadioBrowserStation.toRadioStation(): RadioStation {
+private fun RadioBrowserStation.toRadioStation(): RadioStation? {
     // Benzersiz ID: stationuuid kullan
     val id = stationUuid
     // İsim
     val name = this.name
+    // URL - güvenli kontrol: boş/hiç yoksa null döndür (filtreleme için)
+    val url = playableUrl?.takeIf { it.isNotBlank() } ?: return null
     // Tür/Şehir: etiketler + ülke + eyalet
     val genreParts = mutableListOf<String>()
     val tagsList = tags?.let { it.split(",").map { it.trim() }.filter { it.isNotBlank() } } ?: emptyList()
@@ -105,8 +107,6 @@ private fun RadioBrowserStation.toRadioStation(): RadioStation {
     if (state?.isNotBlank() == true) genreParts += state!!
     if (country?.isNotBlank() == true) genreParts += country!!
     val genre = genreParts.joinToString(" · ")
-    // URL
-    val url = playableUrl
     // Renk: ülke koduna göre deterministik renk üret
     val (accentStart, accentEnd) = generateColorsForCountry(countryCode ?: "XX")
     return RadioStation(

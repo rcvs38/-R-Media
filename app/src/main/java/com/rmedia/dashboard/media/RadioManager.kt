@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.Result
+import kotlin.runCatching
 
 /** RadioManager: Canlı radyo yayını yönetimi (Radio-Browser API entegrasyonlu). */
 class RadioManager(context: Context) {
@@ -102,8 +104,12 @@ class RadioManager(context: Context) {
     }
 
     init {
-        // Başlangıçta Türkiye istasyonlarını yükle
-        loadStationsForFilter(FilterType.TURKEY)
+        // Başlangıçta Türkiye istasyonlarını yükle - runCatching ile güvenli başlatma
+        runCatching { loadStationsForFilter(FilterType.TURKEY) }
+            .onFailure { error ->
+                _loadError.value = "Başlangıç yüklemesi başarısız: ${error.message}"
+                _isLoading.value = false
+            }
     }
 
     /** Filtreyi değiştir ve istasyonları yükle. */
@@ -130,16 +136,18 @@ class RadioManager(context: Context) {
         _loadError.value = null
 
         scope.launch {
-            val result = when (filter) {
-                FilterType.TURKEY -> repo.getTurkeyStations()
-                FilterType.GERMANY -> repo.getGermanyStations()
-                FilterType.WORLD -> repo.getWorldStations()
-                FilterType.FAVORITES -> repo.getFavoriteStationsDetails()
-                FilterType.SEARCH -> {
-                    // Search filtresi ayrı handle ediliyor
-                    Result.success(emptyList())
+            val result = runCatching {
+                when (filter) {
+                    FilterType.TURKEY -> repo.getTurkeyStations()
+                    FilterType.GERMANY -> repo.getGermanyStations()
+                    FilterType.WORLD -> repo.getWorldStations()
+                    FilterType.FAVORITES -> repo.getFavoriteStationsDetails()
+                    FilterType.SEARCH -> {
+                        // Search filtresi ayrı handle ediliyor
+                        Result.success(emptyList())
+                    }
                 }
-            }
+            }.getOrElse { Result.failure(it) }
 
             result.onSuccess { stations ->
                 _allStations.value = stations
@@ -167,14 +175,17 @@ class RadioManager(context: Context) {
         }
 
         scope.launch {
-            repo.searchStations(query, countryCode = countryCode).onSuccess { stations ->
-                _filteredStations.value = stations
-                _isLoading.value = false
-            }.onFailure { error ->
-                _loadError.value = "Arama başarısız: ${error.message}"
-                _isLoading.value = false
-                _filteredStations.value = emptyList()
-            }
+            runCatching { repo.searchStations(query, countryCode = countryCode) }
+                .getOrElse { Result.failure(it) }
+                .onSuccess { stations ->
+                    _filteredStations.value = stations
+                    _isLoading.value = false
+                }
+                .onFailure { error ->
+                    _loadError.value = "Arama başarısız: ${error.message}"
+                    _isLoading.value = false
+                    _filteredStations.value = emptyList()
+                }
         }
     }
 
@@ -247,12 +258,14 @@ class RadioManager(context: Context) {
             return true
         }
 
-        // Cache'de yoksa API'de ara
+        // Cache'de yoksa API'de ara - runCatching ile güvenli arama
         scope.launch {
-            repo.searchStations(query).onSuccess { stations ->
-                val match = stations.firstOrNull()
-                match?.let { play(it) }
-            }
+            runCatching { repo.searchStations(query) }
+                .getOrElse { Result.failure(it) }
+                .onSuccess { stations ->
+                    val match = stations.firstOrNull()
+                    match?.let { play(it) }
+                }
         }
         return false
     }

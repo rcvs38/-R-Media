@@ -15,3 +15,19 @@
 
 # TTS ve Recognizer intentleri için ekstra güvenlik
 -keep class com.rmedia.dashboard.speech.** { *; }
+
+# Gson (JSON serileştirme/seri kaldırma) - RadioBrowser API veri modelleri için tam koruma
+-keepattributes Signature
+-keepattributes *Annotation*
+-keep class com.google.gson.** { *; }
+-keep class com.rmedia.dashboard.media.RadioBrowserStation { *; }
+-keep class com.rmedia.dashboard.media.RadioStation { *; }
+-keep class com.rmedia.dashboard.media.** { *; }
+
+# OkHttp
+-dontwarn okhttp3.**
+-keep class okhttp3.** { *; }
+
+# Okio
+-dontwarn okio.**
+-keep class okio.** { *; }
