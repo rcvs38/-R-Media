@@ -44,6 +44,7 @@ object PermissionUtils {
     const val phonePermission: String = Manifest.permission.CALL_PHONE
     const val fineLocationPermission: String = Manifest.permission.ACCESS_FINE_LOCATION
     const val coarseLocationPermission: String = Manifest.permission.ACCESS_COARSE_LOCATION
+    const val notificationPermission: String = Manifest.permission.POST_NOTIFICATIONS
 
     val locationPermissions: Array<String>
         get() = arrayOf(

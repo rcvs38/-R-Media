@@ -34,6 +34,7 @@ import com.rmedia.dashboard.data.AppSlot
 import com.rmedia.dashboard.data.AssistantEngine
 import com.rmedia.dashboard.data.BuiltInApp
 import com.rmedia.dashboard.data.VoiceAssistantMode
+import com.rmedia.dashboard.data.WizardState
 import com.rmedia.dashboard.data.ContactAction
 import com.rmedia.dashboard.data.ContactChoice
 import com.rmedia.dashboard.data.ContactPrompt
@@ -116,6 +117,20 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _autoRead = MutableStateFlow(app.prefs.autoRead)
     val autoRead: StateFlow<Boolean> = _autoRead.asStateFlow()
+
+    // ------------------------------------------------------------------ Wizard restart trigger
+    private val _wizardRestart = MutableStateFlow(false)
+    val wizardRestart: StateFlow<Boolean> = _wizardRestart.asStateFlow()
+
+    fun restartWizard() {
+        prefs.wizardState = WizardState.PERMISSIONS
+        _wizardRestart.value = true
+    }
+
+    fun dismissWizard() {
+        prefs.wizardState = WizardState.COMPLETE
+        _wizardRestart.value = false
+    }
 
     private val _speechRate = MutableStateFlow(app.prefs.speechRate)
     val speechRate: StateFlow<Float> = _speechRate.asStateFlow()

@@ -50,6 +50,8 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -122,17 +124,32 @@ fun SettingsScreen(
 ) {
     var tab by rememberSaveable { mutableStateOf(SettingsTab.APPS) }
 
-    SettingsScaffold(
-        selectedTab = tab,
-        onTabSelected = { tab = it },
-        dims = dims
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(dims.contentPadding)
     ) {
-        when (tab) {
-            SettingsTab.APPS -> AppsTab(viewModel, dims)
-            SettingsTab.SPEECH -> SpeechTab(viewModel, dims)
-            SettingsTab.CAR -> CarTab(viewModel, dims)
-            SettingsTab.APPEARANCE -> AppearanceTab(viewModel, dims)
-            SettingsTab.PERMISSIONS -> PermissionsTab(viewModel, dims)
+        Button(
+            onClick = { viewModel.restartWizard() },
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF)),
+            modifier = Modifier.fillMaxWidth().height(if (dims.compact) 40.dp else 48.dp)
+        ) {
+            Text("Kurulum ve İzin Sihirbazını Başlat", color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(if (dims.compact) 6.dp else 12.dp))
+
+        SettingsScaffold(
+            selectedTab = tab,
+            onTabSelected = { tab = it },
+            dims = dims
+        ) {
+            when (tab) {
+                SettingsTab.APPS -> AppsTab(viewModel, dims)
+                SettingsTab.SPEECH -> SpeechTab(viewModel, dims)
+                SettingsTab.CAR -> CarTab(viewModel, dims)
+                SettingsTab.APPEARANCE -> AppearanceTab(viewModel, dims)
+                SettingsTab.PERMISSIONS -> PermissionsTab(viewModel, dims)
+            }
         }
     }
 }

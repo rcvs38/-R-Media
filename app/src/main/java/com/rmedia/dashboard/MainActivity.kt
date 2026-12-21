@@ -10,21 +10,18 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.runtime.collectAsStateWithLifecycle
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.rmedia.dashboard.data.WizardState
 import com.rmedia.dashboard.ui.RMediaScreen
 import com.rmedia.dashboard.ui.RMediaViewModel
 import com.rmedia.dashboard.ui.screens.WizardScreen
 import com.rmedia.dashboard.ui.theme.RMediaTheme
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import com.rmedia.dashboard.system.PermissionUtils
 
-/**
- * R-Media tek aktivitesi.
- *
- * Bu aktivite bir sistem başlatıcısı (launcher) DEĞİLDİR; yalnızca uygulama çekmecesindeki
- * MAIN + LAUNCHER filtresiyle açılır. Açılışta yatay (sensorLandscape) ve tam ekran çalışır;
- * kullanıcı çıktığında cihaz normal ana ekranına döner.
- */
 class MainActivity : ComponentActivity() {
 
     private val viewModel: RMediaViewModel by viewModels()
@@ -59,16 +56,28 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             RMediaTheme {
-                val wizardState = remember { mutableStateOf(viewModel.prefs.wizardState) }
-                if (wizardState.value == WizardState.PERMISSIONS) {
+                val context = LocalContext.current
+                val wizardState = viewModel.prefs.wizardState
+                val restartWizard by viewModel.wizardRestart.collectAsStateWithLifecycle(false)
+
+                val allCriticalGranted = PermissionUtils.hasNotificationAccess(context) &&
+                    PermissionUtils.hasMicrophonePermission(context) &&
+                    PermissionUtils.hasLocationPermission(context) &&
+                    PermissionUtils.hasMediaPermission(context)
+
+                val shouldShowWizard = restartWizard ||
+                    wizardState != WizardState.COMPLETE ||
+                    !allCriticalGranted
+
+                if (shouldShowWizard) {
                     WizardScreen(
                         onFinished = {
                             viewModel.prefs.wizardState = WizardState.COMPLETE
-                            wizardState.value = WizardState.COMPLETE
+                            viewModel.dismissWizard()
                         },
                         onRequestPermissions = {
                             viewModel.prefs.wizardState = WizardState.COMPLETE
-                            wizardState.value = WizardState.COMPLETE
+                            viewModel.dismissWizard()
                         }
                     )
                 } else {
@@ -76,10 +85,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-
-        // Uygulama açılışında GitHub Releases'i arka planda sessizce kontrol et;
-        // yeni sürüm varsa ekranın üstünde tek dokunuşluk güncelleme bildirimi belirir.
-        viewModel.checkForUpdatesOnLaunch()
     }
 
     override fun onResume() {
@@ -88,15 +93,16 @@ class MainActivity : ComponentActivity() {
         viewModel.checkForUpdatesOnLaunch()
     }
 
+    // Uygulamaya geri dönüldüğünde de (örn. uzun süre sonra) sessiz kontrol yap.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveFullscreen()
+    }
+
     /** Split-screen / çoklu pencere modu değişikliğinde ViewModel'i güncelle. */
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean) {
         super.onMultiWindowModeChanged(isInMultiWindowMode)
         viewModel.setMultiWindowMode(isInMultiWindowMode)
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) applyImmersiveFullscreen()
     }
 
     /** Edge-to-edge tam ekran: sistem çubuklarını gizler, kenardan kaydırmayla geçici gösterir. */
