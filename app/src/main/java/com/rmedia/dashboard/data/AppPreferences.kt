@@ -1,37 +1,45 @@
-package com.rmedia.dashboard.data
+package com.rmedia.dashboard.data;
 
-import android.content.Context
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.MutablePreferences
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.doublePreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.emptyPreferences
-import androidx.datastore.preferences.core.floatPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStoreFile
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import org.json.JSONArray
-import org.json.JSONObject
+import android.content.Context;
+import androidx.datastore.core.DataStore;
+import androidx.datastore.preferences.core.MutablePreferences;
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory;
+import androidx.datastore.preferences.core.Preferences;
+import androidx.datastore.preferences.core.booleanPreferencesKey;
+import androidx.datastore.preferences.core.doublePreferencesKey;
+import androidx.datastore.preferences.core.edit;
+import androidx.datastore.preferences.core.emptyPreferences;
+import androidx.datastore.preferences.core.floatPreferencesKey;
+import androidx.datastore.preferences.core.intPreferencesKey;
+import androidx.datastore.preferences.core.longPreferencesKey;
+import androidx.datastore.preferences.core.stringPreferencesKey;
+import androidx.datastore.preferences.preferencesDataStoreFile;
+import kotlinx.coroutines.CoroutineScope;
+import kotlinx.coroutines.Dispatchers;
+import kotlinx.coroutines.SupervisorJob;
+import kotlinx.coroutines.flow.first;
+import kotlinx.coroutines.flow.StateFlow;
+import kotlinx.coroutines.launch;
+import kotlinx.coroutines.runBlocking;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * R-Media kalıcı tercihleri: soldaki 6 kart, Türkçe sesli okuma/asistan ayarları,
  * kayıtlı Ev/İş adresleri ve GPS hız göstergesi.
- *
+ * 
  * Jetpack DataStore (Preferences) kullanılır; küçük veri kümesi açılışta belleğe okunur,
  * böylece arayüz senkron okuyabilir ve her değişiklik anında diske yazılır. Güncelleme
  * sonrasında tüm ayarlar korunur. Eski SharedPreferences verisi ilk açılışta otomatik taşınır.
  */
-import com.rmedia.dashboard.data.VoiceAssistantMode
+import com.rmedia.dashboard.data.VoiceAssistantMode;
+
+/** Wizard state tracking enum: INIT -> PERMISSIONS -> COMPLETE */
+enum class WizardState {
+    INIT, // First launch state
+    PERMISSIONS, // Requesting permissions
+    COMPLETE // Wizard completed
+}
 
 class AppPreferences(context: Context) {
 
@@ -40,6 +48,13 @@ class AppPreferences(context: Context) {
 
     @Volatile
     private var cache: Preferences
+
+    /** Wizard state tracking: INIT -> PERMISSIONS -> COMPLETE */
+    var wizardState: WizardState = WizardState.INIT
+        set(value) {
+            field = value
+            update { it[KEY_WIZARD_STATE] = value.name }
+        }
 
     init {
         val legacy = appContext.getSharedPreferences("rmedia_prefs", Context.MODE_PRIVATE)
@@ -59,11 +74,15 @@ class AppPreferences(context: Context) {
                 }
                 current = runCatching { dataStore.data.first() }.getOrElse { emptyPreferences() }
             }
+
+            // İlk yükleme: hiç slot yoksa izin akışına başla; aksi halde INIT (başlatıcı ekran).
+            if (!current.contains(KEY_SLOTS)) {
+                wizardState = WizardState.PERMISSIONS
+            }
             current
         }
     }
 
-    /** Bellekteki anlık görüntüyü günceller ve DataStore'a asenkron yazar. */
     private fun update(transform: (MutablePreferences) -> Unit) {
         val mutable = cache.toMutablePreferences()
         transform(mutable)
@@ -213,7 +232,7 @@ class AppPreferences(context: Context) {
     /** Sürüş sırasında tek dokunuşla gönderilecek hazır Türkçe yanıtlar. */
     val quickReplyTemplates: List<String>
         get() = runCatching {
-            val raw = cache[KEY_QUICK_REPLIES]
+            val raw: String? = cache[KEY_QUICK_REPLIES]
             if (raw.isNullOrBlank()) return@runCatching defaultQuickReplies()
             val array = JSONArray(raw)
             val result = ArrayList<String>(array.length())
@@ -256,6 +275,7 @@ class AppPreferences(context: Context) {
         val KEY_QUICK_REPLIES = stringPreferencesKey("quick_reply_templates")
         val KEY_BG_THEME = intPreferencesKey("bg_theme")
         val KEY_VOICE_ASSISTANT_MODE = stringPreferencesKey("voice_assistant_mode")
+        val KEY_WIZARD_STATE = stringPreferencesKey("wizard_state")
 
         /** Aynı süreçte tek DataStore örneği: aynı dosyaya ikinci bir DataStore açılamaz. */
         val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

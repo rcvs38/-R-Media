@@ -24,6 +24,7 @@ import com.rmedia.dashboard.data.RightContent
 import com.rmedia.dashboard.data.toSlot
 import com.rmedia.dashboard.media.MusicSource
 import com.rmedia.dashboard.media.PlayerUiState
+import com.rmedia.dashboard.media.RadioManager
 import com.rmedia.dashboard.media.RadioStation
 import com.rmedia.dashboard.media.RadioUiState
 import com.rmedia.dashboard.media.Track
@@ -182,7 +183,8 @@ private fun PreviewShell(
                     onAssistant = {},
                     onNotifications = {},
                     onSettings = {},
-                    onMic = {}
+                    onMic = {},
+                    onParking = {}
                 )
                 LeftPanel(
                     slots = previewSlots,
@@ -260,7 +262,7 @@ private fun MapsPreview() {
 private fun MapsNavigatingPreview() {
     PreviewShell(RightContent.App(BuiltInApp.MAPS)) {
         MapContent(
-            nav = MapNavState(destination = MapDestinations.airport, navigating = true),
+            nav = MapNavState(destination = MapDestinations.custom("Havalimanı"), navigating = true),
             dims = previewDims,
             onVoiceSearch = {},
             onToggleNavigation = {},
@@ -340,8 +342,18 @@ private fun RadioPreview() {
         RadioContent(
             state = RadioUiState(station = previewStations.first(), isPlaying = true),
             stations = previewStations,
+            allStations = previewStations,
+            isLoading = false,
+            loadError = "",
+            currentFilter = RadioManager.FilterType.SEARCH,
+            searchQuery = "",
+            favorites = emptySet(),
             dims = previewDims,
-            onToggle = {}
+            onToggle = {},
+            onFilterChange = {},
+            onSearchChange = {},
+            onFavoriteToggle = {},
+            isFavorite = { false }
         )
     }
 }

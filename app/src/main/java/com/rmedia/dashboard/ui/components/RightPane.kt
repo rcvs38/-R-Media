@@ -159,7 +159,8 @@ fun RightPane(
                     dims = dims,
                     onBack = viewModel::navigateBack,
                     onToggleFullscreen = viewModel::toggleFullscreen,
-                    onClose = viewModel::closeContent
+                    onClose = viewModel::closeContent,
+                    onReturnHome = viewModel::goHome
                 )
             }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -205,6 +206,7 @@ internal fun RightPaneHeader(
     onBack: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onClose: () -> Unit,
+    onReturnHome: () -> Unit = {},
     useGlassTheme: Boolean = false
 ) {
     val compact = dims.compact
@@ -243,6 +245,10 @@ internal fun RightPaneHeader(
                 modifier = Modifier.weight(1f)
             )
 
+            ReturnHomeCapsule(
+                onClick = onReturnHome,
+                compact = compact
+            )
             HeaderIconButton(
                 icon = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                 contentDescription = if (fullscreen) "Tam ekrandan çık" else "Tam ekran",
@@ -436,6 +442,30 @@ internal fun HomeEmpty(dims: RmDimens, useGlassTheme: Boolean = false) {
                 fontWeight = FontWeight.Normal
             )
         }
+    }
+}
+
+/** Ayarlardan bir telefon uygulaması karta atanıp açıldığında sağ panelde kalan yer tutucu. */
+@Composable
+private fun ReturnHomeCapsule(onClick: () -> Unit, compact: Boolean) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .padding(horizontal = if (compact) 12.dp else 16.dp)
+            .padding(vertical = if (compact) 8.dp else 12.dp)
+            .background(
+                if (compact) Color(0xFF6C4DFF) else Color(0xFF7C4DFF)
+            )
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            text = "R-Media'ye Dön",
+            color = Color.White,
+            fontSize = if (compact) 13.sp else 16.sp,
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 

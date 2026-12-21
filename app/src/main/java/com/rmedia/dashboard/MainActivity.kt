@@ -10,9 +10,13 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.rmedia.dashboard.data.WizardState
 import com.rmedia.dashboard.ui.RMediaScreen
 import com.rmedia.dashboard.ui.RMediaViewModel
+import com.rmedia.dashboard.ui.screens.WizardScreen
 import com.rmedia.dashboard.ui.theme.RMediaTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 
 /**
  * R-Media tek aktivitesi.
@@ -55,7 +59,21 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             RMediaTheme {
-                RMediaScreen(viewModel = viewModel)
+                val wizardState = remember { mutableStateOf(viewModel.prefs.wizardState) }
+                if (wizardState.value == WizardState.PERMISSIONS) {
+                    WizardScreen(
+                        onFinished = {
+                            viewModel.prefs.wizardState = WizardState.COMPLETE
+                            wizardState.value = WizardState.COMPLETE
+                        },
+                        onRequestPermissions = {
+                            viewModel.prefs.wizardState = WizardState.COMPLETE
+                            wizardState.value = WizardState.COMPLETE
+                        }
+                    )
+                } else {
+                    RMediaScreen(viewModel = viewModel)
+                }
             }
         }
 

@@ -303,23 +303,29 @@ fun RMediaScreen(viewModel: RMediaViewModel) {
         val bgPainter: Painter = painterResource(id = R.drawable.bg_mor)
         val useMorWave = (bgTheme == AppPreferences.BG_THEME_MOR_WAVE)
         
-        // Split-screen / çoklu pencere modu YA DA ekran genişliği < 900.dp ise
+        // Split-screen / çoklu pencere modu YA DA ekran genişliği < 600.dp ise
         // R-Media KESİNLİKLE yan yana 2 sütun çizmez; sadece LeftPanel (veya iç ekran) tam genişlik gösterir.
-        val isNarrowOrMultiWindow = isMultiWindow || maxWidth < 900.dp
+        val isNarrowOrMultiWindow = isMultiWindow || maxWidth < 600.dp
         
         // R-Media iç ekranları (Müzik, Ayarlar, Bildirimler, Mesajlar, Tüm Uygulamalar, Uygulama Seçici, Video, Park Yeri)
         // Bu ekranlar LeftPanel'in YERİNE (sol yarım ekranın %100'ünü kaplayacak şekilde) açılır.
+        // Radyo (RADIO) özel durumu: dar ekranda (< 600.dp) iç ekran gibi davranır (tam genişlik),
+        // geniş ekranda (≥ 600.dp) RightPane'de yan panel olarak açılır (LeftPanel gizlenmez).
         val currentContent = content
-        val isInternalScreen = when (currentContent) {
-            is RightContent.App -> currentContent.app != BuiltInApp.MAPS && currentContent.app != BuiltInApp.WHATSAPP && currentContent.app != BuiltInApp.PHONE
-            is RightContent.Settings,
-                 RightContent.Notifications,
-                 RightContent.AllApps,
-                 is RightContent.AppPicker,
-                 is RightContent.Video,
-                 RightContent.Parking -> true
-            RightContent.Home -> false
-            is RightContent.External -> false // Harici uygulamalar gerçek uygulama olarak açılacak (FLAG_ACTIVITY_LAUNCH_ADJACENT ile)
+        val isRadio = currentContent is RightContent.App && currentContent.app == BuiltInApp.RADIO
+        val isInternalScreen = when {
+            isRadio && !isNarrowOrMultiWindow -> false // Geniş ekranda Radyo RightPane'de (LeftPanel yanında)
+            isRadio && isNarrowOrMultiWindow -> true  // Dar ekranda Radyo tam genişlik (iç ekran gibi)
+            currentContent is RightContent.App -> currentContent.app != BuiltInApp.MAPS && currentContent.app != BuiltInApp.WHATSAPP && currentContent.app != BuiltInApp.PHONE && currentContent.app != BuiltInApp.RADIO
+            currentContent is RightContent.Settings -> true
+            currentContent is RightContent.Notifications -> true
+            currentContent is RightContent.AllApps -> true
+            currentContent is RightContent.AppPicker -> true
+            currentContent is RightContent.Video -> true
+            currentContent is RightContent.Parking -> true
+            currentContent is RightContent.Home -> false
+            currentContent is RightContent.External -> false // Harici uygulamalar gerçek uygulama olarak açılacak (FLAG_ACTIVITY_LAUNCH_ADJACENT ile)
+            else -> false
         }
         
         Box(modifier = Modifier.fillMaxSize()) {
