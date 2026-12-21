@@ -23,8 +23,8 @@ android {
         applicationId = "com.rmedia.dashboard"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.1.4"
+        versionCode = 8
+        versionName = "1.1.6"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -140,5 +140,4 @@ dependencies {
     testImplementation("androidx.test:core-ktx:1.6.1")
     testImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation(composeBom)
-    testImplementation("androidx.compose.ui:ui-test-junit4")
 }
