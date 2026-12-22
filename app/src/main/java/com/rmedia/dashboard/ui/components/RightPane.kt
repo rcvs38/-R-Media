@@ -451,14 +451,14 @@ private fun ReturnHomeCapsule(onClick: () -> Unit, compact: Boolean) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(42.dp)
             .padding(horizontal = if (compact) 12.dp else 16.dp)
-            .padding(vertical = if (compact) 8.dp else 12.dp)
             .background(
                 if (compact) Color(0xFF6C4DFF) else Color(0xFF7C4DFF)
             )
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = "R-Media'ye Dön",

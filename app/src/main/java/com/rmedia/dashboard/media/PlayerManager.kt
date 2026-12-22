@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -102,14 +103,19 @@ class PlayerManager(context: Context) {
     val exoPlayer: ExoPlayer get() = player
 
     private val player: ExoPlayer = runCatching {
-        // HLS (.m3u8) ve canlı stream desteği için özel MediaSourceFactory ve HttpDataSource yapılandırması
+        // HLS (.m3u8) ve canlı stream desteği için özel MediaSourceFactory ve HttpDataSource yapılandırması.
+        // DÜZELTME (v1.1.7): Yerel parçalar content:// URI (MediaStore) kullanır; DefaultDataSourceFactory
+        // hem content:// hem http(s):// şemalarını destekler. Önceden yalnızca HttpDataSource vardı,
+        // bu yüzden yerel content:// parçalar açılamıyordu.
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(15000)
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
+        val dataSourceFactory = DefaultDataSource.Factory(appContext, httpDataSourceFactory)
+
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
         ExoPlayer.Builder(appContext)
             .setMediaSourceFactory(mediaSourceFactory)

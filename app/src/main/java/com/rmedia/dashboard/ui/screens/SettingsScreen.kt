@@ -114,7 +114,8 @@ internal enum class SettingsTab(val label: String, val emoji: String) {
     SPEECH("Sesli Okuma", "🔊"),
     CAR("Araç Bağlantısı", "🚗"),
     APPEARANCE("Görünüm", "🎨"),
-    PERMISSIONS("İzinler", "🛡️")
+    PERMISSIONS("İzinler", "🛡️"),
+    UPDATE("Güncelleme", "↻")
 }
 
 @Composable
@@ -149,6 +150,7 @@ fun SettingsScreen(
                 SettingsTab.CAR -> CarTab(viewModel, dims)
                 SettingsTab.APPEARANCE -> AppearanceTab(viewModel, dims)
                 SettingsTab.PERMISSIONS -> PermissionsTab(viewModel, dims)
+                SettingsTab.UPDATE -> UpdateTab(viewModel, dims, onCheckUpdates = { viewModel.checkForUpdates() })
             }
         }
     }
@@ -1893,6 +1895,212 @@ private fun PermissionsTab(viewModel: RMediaViewModel, dims: RmDimens) {
         onDismissUpdate = { viewModel.dismissUpdateState() },
         activity = context as? android.app.Activity
     )
+}
+
+/** Güncelleme sekmesi: sürüm bilgisi, kontrol ve indirme butonları. */
+@Composable
+private fun UpdateTab(viewModel: RMediaViewModel, dims: RmDimens, onCheckUpdates: () -> Unit = {}) {
+    val context = LocalContext.current
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val updateProgress by viewModel.updateProgress.collectAsStateWithLifecycle()
+    val updateError by viewModel.updateError.collectAsStateWithLifecycle()
+    val currentVersionName = remember(context) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.0.0"
+    }
+    val compact = dims.compact
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp)
+    ) {
+        Text(
+            text = "GitHub Releases üzerinden güncelleme kontrolü",
+            color = RmTextSecondary,
+            fontSize = if (compact) 9.5.sp else 11.5.sp
+        )
+        Text(
+            text = "Mevcut sürüm: v$currentVersionName",
+            color = RmTextPrimary,
+            fontSize = if (compact) 12.sp else 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(if (compact) 6.dp else 12.dp))
+
+        // Güncelleme durumu gösterimi
+        val state = updateState
+        when (state) {
+            is com.rmedia.dashboard.system.UpdateManager.UpdateResult.UpdateAvailable -> {
+                val release = state.release
+                Text(
+                    text = "Yeni sürüm mevcut: v${release.versionName}",
+                    color = RmGreen,
+                    fontSize = if (compact) 11.sp else 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Yayınlanma: ${formatReleaseDate(release.publishedAt)}",
+                    color = RmTextSecondary,
+                    fontSize = if (compact) 8.5.sp else 10.sp
+                )
+                Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
+                Text(
+                    text = release.releaseNotes.take(300),
+                    color = RmTextPrimary,
+                    fontSize = if (compact) 9.5.sp else 11.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val progress = updateProgress
+                if (progress != null) {
+                    val (downloaded, total) = progress
+                    if (total > 0) {
+                        val percent = (downloaded * 100 / total)
+                        Text(
+                            text = "İndirme: %$percent",
+                            color = RmAccent,
+                            fontSize = if (compact) 12.sp else 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+                val activity = context as? android.app.Activity
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (compact) 36.dp else 44.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFFE91E63), Color(0xFF9C27B0))))
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { activity?.let { viewModel.downloadAndInstallUpdate(it) } }
+                        .semantics { contentDescription = "Güncellemeyi indir ve kur" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "İndir ve Kur",
+                        color = Color.White,
+                        fontSize = if (compact) 11.sp else 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+            is com.rmedia.dashboard.system.UpdateManager.UpdateResult.UpToDate -> {
+                Row {
+                    Box(
+                        modifier = Modifier
+                            .size(if (compact) 20.dp else 24.dp)
+                            .clip(CircleShape)
+                            .background(RmGreen.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = RmGreen,
+                            modifier = Modifier.size(if (compact) 12.dp else 14.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
+                    Column {
+                        Text(
+                            text = "Uygulama güncel",
+                            color = RmGreen,
+                            fontSize = if (compact) 11.sp else 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "v$currentVersionName - En son sürümü kullanıyorsunuz",
+                            color = RmTextSecondary,
+                            fontSize = if (compact) 8.5.sp else 10.sp
+                        )
+                    }
+                }
+            }
+            is com.rmedia.dashboard.system.UpdateManager.UpdateResult.Error -> {
+                Row {
+                    Box(
+                        modifier = Modifier
+                            .size(if (compact) 20.dp else 24.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFF3B4F).copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Error,
+                            contentDescription = null,
+                            tint = Color(0xFFFF3B4F),
+                            modifier = Modifier.size(if (compact) 12.dp else 14.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
+                    Column {
+                        Text(
+                            text = "Güncelleme kontrolü başarısız",
+                            color = Color(0xFFFF3B4F),
+                            fontSize = if (compact) 11.sp else 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = updateError ?: "",
+                            color = RmTextSecondary,
+                            fontSize = if (compact) 8.5.sp else 10.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            null -> {
+                Row {
+                    Box(
+                        modifier = Modifier
+                            .size(if (compact) 20.dp else 24.dp)
+                            .clip(CircleShape)
+                            .background(RmBorder),
+                        contentAlignment = Alignment.Center
+                    ) {
+                    }
+                    Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
+                    Text(
+                        text = "Güncelleme kontrolü yapılmadı",
+                        color = RmTextSecondary,
+                        fontSize = if (compact) 11.sp else 13.sp
+                    )
+                }
+            }
+        }
+
+        // Kontrol et butonu
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (compact) 36.dp else 44.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Brush.horizontalGradient(listOf(Color(0xFFE91E63), Color(0xFF9C27B0))))
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { onCheckUpdates() }
+                .semantics { contentDescription = "Güncellemeleri kontrol et" },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "🔍  Güncellemeleri Kontrol Et",
+                color = Color.White,
+                fontSize = if (compact) 11.sp else 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+
+        Spacer(Modifier.height(if (compact) 10.dp else 16.dp))
+        Text(
+            text = "Otomatik güncelleme kontrolü uygulama başlarken sessizce yapılır.",
+            color = RmTextTertiary,
+            fontSize = if (compact) 8.5.sp else 10.sp
+        )
+    }
 }
 
 /** İzin Kontrol Paneli sekmesinin ViewModel'siz hali (@Preview). */

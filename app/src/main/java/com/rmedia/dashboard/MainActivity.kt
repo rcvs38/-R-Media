@@ -10,7 +10,8 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.compose.runtime.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,7 +59,7 @@ class MainActivity : ComponentActivity() {
             RMediaTheme {
                 val context = LocalContext.current
                 val wizardState = viewModel.prefs.wizardState
-                val restartWizard by viewModel.wizardRestart.collectAsStateWithLifecycle(false)
+                val restartWizard by viewModel.wizardRestart.collectAsStateWithLifecycle()
 
                 val allCriticalGranted = PermissionUtils.hasNotificationAccess(context) &&
                     PermissionUtils.hasMicrophonePermission(context) &&

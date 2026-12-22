@@ -190,6 +190,8 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
     val updateProgress: StateFlow<Pair<Long, Long>?> = _updateProgress.asStateFlow()
 
     private val _updateError = MutableStateFlow<String?>(null)
+    private val _isManualUpdateCheck = MutableStateFlow<Boolean>(false)
+    val isManualUpdateCheck: StateFlow<Boolean> = _isManualUpdateCheck.asStateFlow()
     val updateError: StateFlow<String?> = _updateError.asStateFlow()
 
     private var autoUpdateCheckInFlight = false
@@ -2297,6 +2299,7 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
         }
         lastAutoUpdateCheckAt = now
         autoUpdateCheckInFlight = true
+        _isManualUpdateCheck.value = false
         viewModelScope.launch {
             try {
                 val result = runCatching { createUpdateManager().checkForUpdate() }.getOrNull()
@@ -2320,6 +2323,7 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
     fun checkForUpdates() {
         _updateState.value = null
         _updateError.value = null
+        _isManualUpdateCheck.value = true
         viewModelScope.launch {
             val (versionName, _) = currentVersionInfo()
             val updateManager = createUpdateManager()
@@ -2327,7 +2331,12 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
             _updateState.value = result
             when (result) {
                 is UpdateManager.UpdateResult.Error -> {
-                    _updateError.value = result.message
+                    if (_isManualUpdateCheck.value) {
+                        _updateError.value = result.message
+                        postMessage(result.message)
+                    } else {
+                        _updateError.value = null
+                    }
                 }
                 is UpdateManager.UpdateResult.UpdateAvailable -> {
                     dismissedUpdateVersion = null

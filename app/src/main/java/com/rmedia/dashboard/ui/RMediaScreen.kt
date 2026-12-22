@@ -434,54 +434,31 @@ fun RMediaScreen(viewModel: RMediaViewModel) {
                     }
                 } else {
                     // GENİŞ EKRAN (>= 900.dp, split-screen DEĞİL): Yan yana %35 LeftPanel + %65 RightPane
-                    // Sol taraf: LeftPanel VEYA İç Ekran (%35)
-                    if (isInternalScreen) {
-                        // İç ekran sol panelin yerinde %35 genişlikte
-                        Column(
-                            modifier = Modifier
-                                .weight(0.35f)
-                                .fillMaxHeight(),
-                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(dims.gap)
-                        ) {
-                            RightPane(
-                                viewModel = viewModel,
-                                content = content,
-                                fullscreenPanel = false,
-                                dims = dims,
-                                onBoundsChanged = { rect -> viewModel.updatePanelBounds(rect, fullscreenPanel = false) },
-                                onVoiceSearch = { startVoice(VoiceMode.DESTINATION) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                useGlassTheme = useMorWave
-                            )
-                        }
-                    } else {
-                        // Normal LeftPanel %35
-                        LeftPanel(
-                            slots = slots,
-                            content = content,
-                            playerState = playerState,
-                            dims = dims,
-                            onSlotClick = { slot -> viewModel.openSlot(slot, context) },
-                            onSlotLongClick = { _, index -> 
-                                val vibrator = context.getSystemService(Vibrator::class.java)
-                                vibrator?.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
-                                viewModel.openAppPicker(index) 
-                            },
-                            onPrevious = { viewModel.player.previous() },
-                            onPlayPause = { viewModel.player.togglePlayPause() },
-                            onNext = { viewModel.player.next() },
-                            modifier = Modifier
-                                .weight(0.35f)
-                                .fillMaxHeight(),
-                            useGlassTheme = useMorWave,
-                            showSpeed = gpsSpeedEnabled,
-                            speedKmh = speedKmh
-                        )
-                    }
+                    // Sol taraf: LeftPanel her zaman görünür (iç ekran LeftPanel'i değiştirmez)
+                    // İç ekranlar sadece RightPane'de (%65) gösterilir - "dual screen" düzeltmesi
+                    LeftPanel(
+                        slots = slots,
+                        content = content,
+                        playerState = playerState,
+                        dims = dims,
+                        onSlotClick = { slot -> viewModel.openSlot(slot, context) },
+                        onSlotLongClick = { _, index -> 
+                            val vibrator = context.getSystemService(Vibrator::class.java)
+                            vibrator?.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
+                            viewModel.openAppPicker(index) 
+                        },
+                        onPrevious = { viewModel.player.previous() },
+                        onPlayPause = { viewModel.player.togglePlayPause() },
+                        onNext = { viewModel.player.next() },
+                        modifier = Modifier
+                            .weight(0.35f)
+                            .fillMaxHeight(),
+                        useGlassTheme = useMorWave,
+                        showSpeed = gpsSpeedEnabled,
+                        speedKmh = speedKmh
+                    )
                     
-                    // Sağ taraf: RightPane (%65)
+                    // Sağ taraf: RightPane (%65) - iç ekranlar sadece burada gösterilir
                     Column(
                         modifier = Modifier
                             .weight(0.65f)
