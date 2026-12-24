@@ -92,6 +92,85 @@ class AppPreferences(context: Context) {
         }
     }
 
+    // --------------------------------- Detaylı izin alt ayarları (İzinler sekmesi)
+
+    /** USB bellek takıldığında medya kütüphanesi otomatik taranır. */
+    var autoUsbScan: Boolean
+        get() = cache[KEY_AUTO_USB_SCAN] ?: true
+        set(value) = update { it[KEY_AUTO_USB_SCAN] = value }
+
+    /** Harici USB bellek ve SD kart birimleri müziğe dahil edilir. */
+    var includeRemovableStorage: Boolean
+        get() = cache[KEY_INCLUDE_REMOVABLE] ?: true
+        set(value) = update { it[KEY_INCLUDE_REMOVABLE] = value }
+
+    /** Video dosyaları (MP4, MKV vb.) da kütüphaneye eklenir. */
+    var scanVideoFiles: Boolean
+        get() = cache[KEY_SCAN_VIDEO] ?: true
+        set(value) = update { it[KEY_SCAN_VIDEO] = value }
+
+    /** Türkçe sesli komutlar etkinleştirilir (mikrofon izni gerekir). */
+    var micCommandsEnabled: Boolean
+        get() = cache[KEY_MIC_COMMANDS] ?: true
+        set(value) = update { it[KEY_MIC_COMMANDS] = value }
+
+    /** Asistan sürekli dinleme ("Hey R-Media" anahtarı) etkin. */
+    var assistantAlwaysListening: Boolean
+        get() = cache[KEY_ASSISTANT_LISTEN] ?: false
+        set(value) = update { it[KEY_ASSISTANT_LISTEN] = value }
+
+    /** Rehberdeki isimleri sesli komutlarda çözümle. */
+    var contactsResolveEnabled: Boolean
+        get() = cache[KEY_CONTACTS_RESOLVE] ?: true
+        set(value) = update { it[KEY_CONTACTS_RESOLVE] = value }
+
+    /** Rehberden kişiyi sesle arama ("Babamı ara"). */
+    var voiceContactCall: Boolean
+        get() = cache[KEY_VOICE_CONTACT_CALL] ?: true
+        set(value) = update { it[KEY_VOICE_CONTACT_CALL] = value }
+
+    /** CALL_PHONE izniyle doğrudan arama yap. */
+    var directCallEnabled: Boolean
+        get() = cache[KEY_DIRECT_CALL] ?: true
+        set(value) = update { it[KEY_DIRECT_CALL] = value }
+
+    /** Arama izni yoksa varsayılan çevirici (tuş takımı) açılır. */
+    var dialerFallback: Boolean
+        get() = cache[KEY_DIALER_FALLBACK] ?: true
+        set(value) = update { it[KEY_DIALER_FALLBACK] = value }
+
+    /** GPS hız uyarısı etkin (alt durum şeridinde uyarı verir). */
+    var gpsSpeedWarningEnabled: Boolean
+        get() = cache[KEY_GPS_WARNING] ?: true
+        set(value) = update { it[KEY_GPS_WARNING] = value }
+
+    /** GPS hız uyarısı eşiği (km/s). */
+    var gpsSpeedWarningLimit: Int
+        get() = cache[KEY_GPS_SPEED_LIMIT] ?: 120
+        set(value) = update { it[KEY_GPS_SPEED_LIMIT] = value.coerceIn(60, 220) }
+
+    /** Rota ve navigasyon için konum hizmetleri kullanılır. */
+    var locationRouteEnabled: Boolean
+        get() = cache[KEY_LOCATION_ROUTE] ?: true
+        set(value) = update { it[KEY_LOCATION_ROUTE] = value }
+
+    /** Bildirim erişimi: mesajlaşma uygulamaları için uygulama bazlı aç/kapa haritası (JSON). */
+    fun notificationAppEnabled(packageName: String): Boolean {
+        val raw = cache[KEY_NOTIFICATION_APPS] ?: return true
+        return runCatching {
+            JSONObject(raw).optBoolean(packageName, true)
+        }.getOrElse { true }
+    }
+
+    fun setNotificationAppEnabled(packageName: String, enabled: Boolean) {
+        update { edit ->
+            val raw = cache[KEY_NOTIFICATION_APPS] ?: "{}"
+            val obj = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+            obj.put(packageName, enabled)
+            edit[KEY_NOTIFICATION_APPS] = obj.toString()
+        }
+    }
+
     // ---------------------------------------------------------------- Kartlar
 
     fun loadSlots(): List<AppSlot> {
@@ -196,6 +275,16 @@ class AppPreferences(context: Context) {
         get() = cache[KEY_AUTO_BRIGHTNESS] ?: false
         set(value) = update { it[KEY_AUTO_BRIGHTNESS] = value }
 
+    /** Başlangıçta araç Wi-Fi ağına otomatik bağlanmayı dene. */
+    var autoConnectToWifi: Boolean
+        get() = cache[KEY_AUTO_CONNECT_WIFI] ?: false
+        set(value) = update { it[KEY_AUTO_CONNECT_WIFI] = value }
+
+    /** Ekran yayınlaşma (screen cast / Miracast) tercihini hatırla. */
+    var screenCastEnabled: Boolean
+        get() = cache[KEY_SCREEN_CAST_ENABLED] ?: false
+        set(value) = update { it[KEY_SCREEN_CAST_ENABLED] = value }
+
     // -------------------------------------------------------- Park Yeri Hafızası
 
     /** Son park konumu enlem (Bluetooth ayrıldığında kaydedilir). */
@@ -269,6 +358,8 @@ class AppPreferences(context: Context) {
         val KEY_WORK_ADDRESS = stringPreferencesKey("work_address")
         val KEY_AUTO_LAUNCH_BT = booleanPreferencesKey("auto_launch_on_bluetooth")
         val KEY_AUTO_BRIGHTNESS = booleanPreferencesKey("auto_brightness_enabled")
+        val KEY_AUTO_CONNECT_WIFI = booleanPreferencesKey("auto_connect_to_wifi")
+        val KEY_SCREEN_CAST_ENABLED = booleanPreferencesKey("screen_cast_enabled")
         val KEY_PARKING_LAT = doublePreferencesKey("parking_latitude")
         val KEY_PARKING_LNG = doublePreferencesKey("parking_longitude")
         val KEY_PARKING_TIME = longPreferencesKey("parking_timestamp")
@@ -276,6 +367,21 @@ class AppPreferences(context: Context) {
         val KEY_BG_THEME = intPreferencesKey("bg_theme")
         val KEY_VOICE_ASSISTANT_MODE = stringPreferencesKey("voice_assistant_mode")
         val KEY_WIZARD_STATE = stringPreferencesKey("wizard_state")
+
+        // Detaylı izin alt ayarları
+        val KEY_AUTO_USB_SCAN = booleanPreferencesKey("auto_usb_scan")
+        val KEY_INCLUDE_REMOVABLE = booleanPreferencesKey("include_removable_storage")
+        val KEY_SCAN_VIDEO = booleanPreferencesKey("scan_video_files")
+        val KEY_MIC_COMMANDS = booleanPreferencesKey("mic_commands_enabled")
+        val KEY_ASSISTANT_LISTEN = booleanPreferencesKey("assistant_always_listening")
+        val KEY_CONTACTS_RESOLVE = booleanPreferencesKey("contacts_resolve_enabled")
+        val KEY_VOICE_CONTACT_CALL = booleanPreferencesKey("voice_contact_call")
+        val KEY_DIRECT_CALL = booleanPreferencesKey("direct_call_enabled")
+        val KEY_DIALER_FALLBACK = booleanPreferencesKey("dialer_fallback")
+        val KEY_GPS_WARNING = booleanPreferencesKey("gps_speed_warning_enabled")
+        val KEY_GPS_SPEED_LIMIT = intPreferencesKey("gps_speed_warning_limit")
+        val KEY_LOCATION_ROUTE = booleanPreferencesKey("location_route_enabled")
+        val KEY_NOTIFICATION_APPS = stringPreferencesKey("notification_app_switches")
 
         /** Aynı süreçte tek DataStore örneği: aynı dosyaya ikinci bir DataStore açılamaz. */
         val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

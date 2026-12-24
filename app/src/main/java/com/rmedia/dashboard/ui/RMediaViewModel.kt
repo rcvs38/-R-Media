@@ -164,6 +164,14 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
     private val _autoLaunchOnBluetooth = MutableStateFlow(app.prefs.autoLaunchOnBluetooth)
     val autoLaunchOnBluetooth: StateFlow<Boolean> = _autoLaunchOnBluetooth.asStateFlow()
 
+    // --------------------------------------------------- Wi-Fi otomatik bağlanma
+    private val _autoConnectToWifi = MutableStateFlow(app.prefs.autoConnectToWifi)
+    val autoConnectToWifi: StateFlow<Boolean> = _autoConnectToWifi.asStateFlow()
+
+    // --------------------------------------------------- Ekran yayınlaşma (screen cast)
+    private val _screenCastEnabled = MutableStateFlow(app.prefs.screenCastEnabled)
+    val screenCastEnabled: StateFlow<Boolean> = _screenCastEnabled.asStateFlow()
+
     // --------------------------------------------------- Çoklu pencere / Split-screen modu
     private val _isMultiWindowMode = MutableStateFlow(false)
     val isMultiWindowMode: StateFlow<Boolean> = _isMultiWindowMode.asStateFlow()
@@ -1686,6 +1694,18 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
         app.prefs.autoLaunchOnBluetooth = enabled
         _autoLaunchOnBluetooth.value = enabled
         postMessage(if (enabled) "Araç Bluetooth'u bağlandığında R-Media otomatik açılacak." else "Araç Bluetooth otomatik başlatma kapatıldı.")
+    }
+
+    fun setAutoConnectToWifi(enabled: Boolean) {
+        app.prefs.autoConnectToWifi = enabled
+        _autoConnectToWifi.value = enabled
+        postMessage(if (enabled) "Wi-Fi otomatik bağlanma aktif edildi." else "Wi-Fi otomatik bağlanma kapatıldı.")
+    }
+
+    fun setScreenCastEnabled(enabled: Boolean) {
+        app.prefs.screenCastEnabled = enabled
+        _screenCastEnabled.value = enabled
+        postMessage(if (enabled) "Ekran yayınlamaya izin verildi." else "Ekran yayınlamaya izin kapatıldı.")
     }
 
     // --------------------------------------------------- Hızlı yanıt şablonları

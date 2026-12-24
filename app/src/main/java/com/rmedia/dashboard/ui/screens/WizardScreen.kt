@@ -3,6 +3,7 @@ package com.rmedia.dashboard.ui.screens
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +56,15 @@ fun WizardScreen(
     val context = LocalContext.current
     var step by remember { mutableStateOf(WizardState.INIT) }
     var refresh by remember { mutableStateOf(0) }
+
+    // Geri tuşu ile adım ilerleme: INIT -> PERMISSIONS -> COMPLETE, geri ise geri.
+    BackHandler(enabled = true) {
+        step = when (step) {
+            WizardState.PERMISSIONS -> WizardState.INIT
+            WizardState.COMPLETE -> WizardState.PERMISSIONS
+            WizardState.INIT -> WizardState.INIT
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()

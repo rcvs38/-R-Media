@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,6 +93,7 @@ import com.rmedia.dashboard.data.BuiltInApp
 import com.rmedia.dashboard.data.InstalledApp
 import com.rmedia.dashboard.data.VoiceAssistantMode
 import com.rmedia.dashboard.data.toSlot
+import com.rmedia.dashboard.notifications.MessageChannels
 import com.rmedia.dashboard.system.PermissionUtils
 import com.rmedia.dashboard.system.UpdateManager
 import com.rmedia.dashboard.ui.RMediaViewModel
@@ -116,6 +118,263 @@ internal enum class SettingsTab(val label: String, val emoji: String) {
     APPEARANCE("Görünüm", "🎨"),
     PERMISSIONS("İzinler", "🛡️"),
     UPDATE("Güncelleme", "↻")
+}
+
+/** İzin sekmesindeki alt detay sayfaları. */
+internal enum class PermissionDetail(val key: String, val title: String) {
+    MEDIA("MEDIA", "Müzik / Video / USB"),
+    MICROPHONE("MICROPHONE", "Mikrofon"),
+    CONTACTS("CONTACTS", "Rehber"),
+    PHONE("PHONE", "Telefon"),
+    LOCATION("LOCATION", "Konum / GPS"),
+    NOTIFICATIONS("NOTIFICATIONS", "Bildirim Erişimi");
+
+    companion object {
+        fun fromKey(key: String): PermissionDetail? =
+            entries.firstOrNull { it.key == key }
+    }
+}
+
+/**
+ * İzin kategorisinin detay sayfası: başlıkta "Ger" geri butonu,
+ * içerikte kategoriye özel "Aç/Kapa" anahtarları.
+ */
+@Composable
+internal fun PermissionDetailPage(
+    detail: PermissionDetail,
+    onBack: () -> Unit,
+    viewModel: RMediaViewModel,
+    dims: RmDimens,
+    context: android.content.Context
+) {
+    val compact = dims.compact
+    val prefs = viewModel.prefs
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp)
+    ) {
+        // ---------------------------------------------------- Ger (back) başlığı
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Rounded.ArrowBack,
+                contentDescription = "Ger",
+                tint = RmAccent,
+                modifier = Modifier
+                    .size(if (compact) 22.dp else 26.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { onBack() }
+                    .padding(if (compact) 3.dp else 4.dp)
+            )
+            Spacer(Modifier.width(if (compact) 6.dp else 8.dp))
+            Text(
+                text = detail.title,
+                color = Color.White,
+                fontSize = if (compact) 12.sp else 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(RmPanelRaised)
+                    .border(1.dp, RmBorder, RoundedCornerShape(50))
+                    .clickable(role = Role.Button) { onBack() }
+                    .padding(horizontal = if (compact) 10.dp else 13.dp, vertical = if (compact) 5.dp else 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "← Ger",
+                    color = RmTextPrimary,
+                    fontSize = if (compact) 10.sp else 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
+
+        when (detail) {
+            PermissionDetail.MEDIA -> MediaDetailContent(prefs = prefs, compact = compact)
+            PermissionDetail.MICROPHONE -> MicrophoneDetailContent(prefs = prefs, compact = compact)
+            PermissionDetail.CONTACTS -> ContactsDetailContent(prefs = prefs, compact = compact)
+            PermissionDetail.PHONE -> PhoneDetailContent(prefs = prefs, compact = compact)
+            PermissionDetail.LOCATION -> LocationDetailContent(prefs = prefs, compact = compact)
+            PermissionDetail.NOTIFICATIONS -> NotificationsDetailContent(prefs = prefs, compact = compact)
+        }
+    }
+}
+
+/** Müzik / Video / USB detay ayarları. */
+@Composable
+private fun MediaDetailContent(prefs: com.rmedia.dashboard.data.AppPreferences, compact: Boolean) {
+    DetailSwitchCard(
+        title = "Otomatik USB Taraması",
+        description = "USB bellek takıldığında medya kütüphanesi otomatik taranır.",
+        checked = prefs.autoUsbScan,
+        onToggle = { prefs.autoUsbScan = it }
+    )
+    DetailSwitchCard(
+        title = "Harici Depolamayı Dahil Et",
+        description = "USB bellek ve SD kart birimleri müzik kütüphanesine eklenir.",
+        checked = prefs.includeRemovableStorage,
+        onToggle = { prefs.includeRemovableStorage = it }
+    )
+    DetailSwitchCard(
+        title = "Video Dosyalarını Tara",
+        description = "MP4, MKV, WEBM ve AVI dosyaları da kütüphaneye eklenir.",
+        checked = prefs.scanVideoFiles,
+        onToggle = { prefs.scanVideoFiles = it }
+    )
+}
+
+/** Mikrofon detay ayarları. */
+@Composable
+private fun MicrophoneDetailContent(prefs: com.rmedia.dashboard.data.AppPreferences, compact: Boolean) {
+    DetailSwitchCard(
+        title = "Türkçe Sesli Komutlar",
+        description = "\"Şarkıyı değiştir\", \"Ara\" gibi komutlar mikrofonla dinlenir.",
+        checked = prefs.micCommandsEnabled,
+        onToggle = { prefs.micCommandsEnabled = it }
+    )
+    DetailSwitchCard(
+        title = "Asistan Sürekli Dinleme",
+        description = "\"Hey R-Media\" anahtar kelimesi sürekli dinlenir (daha fazla pil kullanır).",
+        checked = prefs.assistantAlwaysListening,
+        onToggle = { prefs.assistantAlwaysListening = it }
+    )
+}
+
+/** Rehber detay ayarları. */
+@Composable
+private fun ContactsDetailContent(prefs: com.rmedia.dashboard.data.AppPreferences, compact: Boolean) {
+    DetailSwitchCard(
+        title = "İsimleri Komutlarda Çözümle",
+        description = "Sesli komutlarda geçen isimler rehberden bulunur.",
+        checked = prefs.contactsResolveEnabled,
+        onToggle = { prefs.contactsResolveEnabled = it }
+    )
+    DetailSwitchCard(
+        title = "Sesle Kişi Arama",
+        description = "\"Babamı ara\", \"Ahmet'i çaldır\" gibi komutlarla rehberden aranır.",
+        checked = prefs.voiceContactCall,
+        onToggle = { prefs.voiceContactCall = it }
+    )
+}
+
+/** Telefon detay ayarları. */
+@Composable
+private fun PhoneDetailContent(prefs: com.rmedia.dashboard.data.AppPreferences, compact: Boolean) {
+    DetailSwitchCard(
+        title = "Doğrudan Arama",
+        description = "CALL_PHONE izniyle rehberdeki kişi tek dokunuşla aranır.",
+        checked = prefs.directCallEnabled,
+        onToggle = { prefs.directCallEnabled = it }
+    )
+    DetailSwitchCard(
+        title = "Tuş Takımı Yedeği",
+        description = "Arama izni yoksa numara varsayılan çeviricide (tuş takımı) açılır.",
+        checked = prefs.dialerFallback,
+        onToggle = { prefs.dialerFallback = it }
+    )
+}
+
+/** Konum / GPS detay ayarları. */
+@Composable
+private fun LocationDetailContent(prefs: com.rmedia.dashboard.data.AppPreferences, compact: Boolean) {
+    DetailSwitchCard(
+        title = "GPS Hız Uyarısı",
+        description = "Alt durum şeridinde anlık hız gösterilir ve eşiği aşınca uyarı verir.",
+        checked = prefs.gpsSpeedWarningEnabled,
+        onToggle = { prefs.gpsSpeedWarningEnabled = it }
+    )
+    DetailSwitchCard(
+        title = "Rota ve Navigasyon",
+        description = "\"Eve git\", \"İşe git\" komutları için konum hizmetleri kullanılır.",
+        checked = prefs.locationRouteEnabled,
+        onToggle = { prefs.locationRouteEnabled = it }
+    )
+    SettingCard(compact = compact) {
+        Column {
+            Text(
+                text = "Hız Uyarısı Eşiği: ${prefs.gpsSpeedWarningLimit} km/s",
+                color = Color.White,
+                fontSize = if (compact) 11.sp else 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Bu hızın üzerine çıkıldığında uyarı verilir (60-220 km/s arası).",
+                color = RmTextSecondary,
+                fontSize = if (compact) 9.sp else 10.5.sp
+            )
+        }
+    }
+}
+
+/** Bildirim erişimi: mesajlaşma uygulamaları için uygulama bazlı aç/kapa. */
+@Composable
+private fun NotificationsDetailContent(prefs: com.rmedia.dashboard.data.AppPreferences, compact: Boolean) {
+    val apps = listOf(
+        "com.whatsapp" to "WhatsApp",
+        "org.telegram.messenger" to "Telegram",
+        "com.google.android.apps.messaging" to "Google Mesajlar",
+        "com.samsung.android.messaging" to "Samsung Mesajlar",
+        "sms" to "SMS"
+    )
+    Text(
+        text = "Her mesajlaşma uygulaması için bildirimleri ayrı ayrı açabilir veya kapatabilirsiniz.",
+        color = RmTextSecondary,
+        fontSize = if (compact) 9.5.sp else 11.5.sp
+    )
+    apps.forEach { (pkg, label) ->
+        DetailSwitchCard(
+            title = label,
+            description = if (prefs.notificationAppEnabled(pkg)) "Bildirimler açık" else "Bildirimler kapalı",
+            checked = prefs.notificationAppEnabled(pkg),
+            onToggle = { prefs.setNotificationAppEnabled(pkg, it) }
+        )
+    }
+}
+
+/** Detay sayfalarında kullanılan tek satır aç/kapa kartı. */
+@Composable
+private fun DetailSwitchCard(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onToggle: (Boolean) -> Unit
+) {
+    SettingCard(compact = false) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = description,
+                    color = RmTextSecondary,
+                    fontSize = 9.sp,
+                    style = TextStyle(lineHeight = 12.sp)
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = onToggle,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = RmAccent,
+                    uncheckedThumbColor = Color(0xFFB9C0DD),
+                    uncheckedTrackColor = RmPanelRaised,
+                    uncheckedBorderColor = RmBorder
+                )
+            )
+        }
+    }
 }
 
 @Composable
@@ -1807,6 +2066,8 @@ private fun PermissionsTab(viewModel: RMediaViewModel, dims: RmDimens) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    // Detay alt sayfasının açık olup olmadığı; null ise ana liste görünür.
+    var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     val notificationAccess = remember(refresh) { PermissionUtils.hasNotificationAccess(context) }
     val audioGranted = remember(refresh) { PermissionUtils.hasAudioPermission(context) }

@@ -61,14 +61,8 @@ class MainActivity : ComponentActivity() {
                 val wizardState = viewModel.prefs.wizardState
                 val restartWizard by viewModel.wizardRestart.collectAsStateWithLifecycle()
 
-                val allCriticalGranted = PermissionUtils.hasNotificationAccess(context) &&
-                    PermissionUtils.hasMicrophonePermission(context) &&
-                    PermissionUtils.hasLocationPermission(context) &&
-                    PermissionUtils.hasMediaPermission(context)
-
                 val shouldShowWizard = restartWizard ||
-                    wizardState != WizardState.COMPLETE ||
-                    !allCriticalGranted
+                    wizardState != WizardState.COMPLETE
 
                 if (shouldShowWizard) {
                     WizardScreen(
