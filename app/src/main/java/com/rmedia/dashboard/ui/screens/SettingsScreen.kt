@@ -186,7 +186,7 @@ internal fun PermissionDetailPage(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "← Ger",
+                    text = "← Geri",
                     color = RmTextPrimary,
                     fontSize = if (compact) 10.sp else 11.5.sp,
                     fontWeight = FontWeight.SemiBold,

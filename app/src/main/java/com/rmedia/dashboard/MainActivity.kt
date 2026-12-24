@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
 
                 if (shouldShowWizard) {
                     WizardScreen(
+                        viewModel = viewModel,
                         onFinished = {
                             viewModel.prefs.wizardState = WizardState.COMPLETE
                             viewModel.dismissWizard()

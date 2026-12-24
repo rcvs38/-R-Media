@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,14 +34,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.rmedia.dashboard.data.WizardState
 import com.rmedia.dashboard.system.PermissionUtils
+import com.rmedia.dashboard.ui.RMediaViewModel
+import com.rmedia.dashboard.ui.theme.RmDimens
 
 /**
  * Akıllı Kurulum Sihirbazı (yalnızca ilk açılışta görünür).
@@ -50,19 +57,26 @@ import com.rmedia.dashboard.system.PermissionUtils
  */
 @Composable
 fun WizardScreen(
+    viewModel: RMediaViewModel,
     onFinished: () -> Unit,
     onRequestPermissions: (() -> Unit),
 ) {
     val context = LocalContext.current
     var step by remember { mutableStateOf(WizardState.INIT) }
     var refresh by remember { mutableStateOf(0) }
+    var permissionDetailKey by remember { mutableStateOf<String?>(null) }
 
     // Geri tuşu ile adım ilerleme: INIT -> PERMISSIONS -> COMPLETE, geri ise geri.
+    // Detay sayfası açıksa önce onu kapat.
     BackHandler(enabled = true) {
-        step = when (step) {
-            WizardState.PERMISSIONS -> WizardState.INIT
-            WizardState.COMPLETE -> WizardState.PERMISSIONS
-            WizardState.INIT -> WizardState.INIT
+        if (permissionDetailKey != null) {
+            permissionDetailKey = null
+        } else {
+            step = when (step) {
+                WizardState.PERMISSIONS -> WizardState.INIT
+                WizardState.COMPLETE -> WizardState.PERMISSIONS
+                WizardState.INIT -> WizardState.INIT
+            }
         }
     }
 
@@ -82,6 +96,43 @@ fun WizardScreen(
         if (wanted.isNotEmpty()) permissionLauncher.launch(wanted)
     }
 
+    fun goBackOneStep() {
+        if (permissionDetailKey != null) {
+            permissionDetailKey = null
+        } else {
+            step = when (step) {
+                WizardState.PERMISSIONS -> WizardState.INIT
+                WizardState.COMPLETE -> WizardState.PERMISSIONS
+                WizardState.INIT -> WizardState.INIT
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // EĞER DETAY SAYFASI AÇIKSA: sihirbaz yerine PermissionDetailPage göster.
+    // ------------------------------------------------------------------
+    if (permissionDetailKey != null) {
+        val detail = permissionDetailKey?.let { PermissionDetail.fromKey(it) } ?: PermissionDetail.MEDIA
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF1B1035))
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            PermissionDetailPage(
+                detail = detail,
+                onBack = { permissionDetailKey = null },
+                viewModel = viewModel,
+                dims = RmDimens.Normal,
+                context = context
+            )
+        }
+        return
+    }
+
+    // ------------------------------------------------------------------
+    // NORMAL SİHİRBAZ ADIMLARI
+    // ------------------------------------------------------------------
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -113,12 +164,93 @@ fun WizardScreen(
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(28.dp))
-                    PermissionRow("🎵", "Müzik / Video (READ_MEDIA_AUDIO, READ_MEDIA_VIDEO)")
-                    PermissionRow("🎤", "Mikrofon (sesli komutlar)")
-                    PermissionRow("📖", "Rehber (kişi arama)")
-                    PermissionRow("📞", "Telefon (arama)")
-                    PermissionRow("📍", "Konum (harita, GPS hız, park yeri)")
-                    PermissionRow("🔔", "Bildirim Erişimi (mesaj okuma / hızlı yanıt)")
+                    // INTERAKTİF İZİN SATIRLARI (tıklanabilir kart + Switch + >)
+                    WizardPermissionRow(
+                        icon = "🎵",
+                        label = "Müzik / Video",
+                        detailKey = "MEDIA",
+                        granted = PermissionUtils.hasMediaPermission(context),
+                        onOpenDetail = { permissionDetailKey = "MEDIA" },
+                        onToggle = { want ->
+                            if (want && !PermissionUtils.hasMediaPermission(context)) {
+                                permissionLauncher.launch(PermissionUtils.mediaPermissions)
+                            } else if (!want) {
+                                PermissionUtils.openAppDetailsSettings(context)
+                            }
+                        }
+                    )
+                    WizardPermissionRow(
+                        icon = "🎤",
+                        label = "Mikrofon",
+                        detailKey = "MICROPHONE",
+                        granted = PermissionUtils.hasMicrophonePermission(context),
+                        onOpenDetail = { permissionDetailKey = "MICROPHONE" },
+                        onToggle = { want ->
+                            if (want && !PermissionUtils.hasMicrophonePermission(context)) {
+                                permissionLauncher.launch(arrayOf(PermissionUtils.microphonePermission))
+                            } else if (!want) {
+                                PermissionUtils.openAppDetailsSettings(context)
+                            }
+                        }
+                    )
+                    WizardPermissionRow(
+                        icon = "📖",
+                        label = "Rehber",
+                        detailKey = "CONTACTS",
+                        granted = PermissionUtils.hasContactsPermission(context),
+                        onOpenDetail = { permissionDetailKey = "CONTACTS" },
+                        onToggle = { want ->
+                            if (want && !PermissionUtils.hasContactsPermission(context)) {
+                                permissionLauncher.launch(arrayOf(PermissionUtils.contactsPermission))
+                            } else if (!want) {
+                                PermissionUtils.openAppDetailsSettings(context)
+                            }
+                        }
+                    )
+                    WizardPermissionRow(
+                        icon = "📞",
+                        label = "Telefon",
+                        detailKey = "PHONE",
+                        granted = PermissionUtils.hasPhonePermission(context),
+                        onOpenDetail = { permissionDetailKey = "PHONE" },
+                        onToggle = { want ->
+                            if (want && !PermissionUtils.hasPhonePermission(context)) {
+                                permissionLauncher.launch(arrayOf(PermissionUtils.phonePermission))
+                            } else if (!want) {
+                                PermissionUtils.openAppDetailsSettings(context)
+                            }
+                        }
+                    )
+                    WizardPermissionRow(
+                        icon = "📍",
+                        label = "Konum",
+                        detailKey = "LOCATION",
+                        granted = PermissionUtils.hasLocationPermission(context),
+                        onOpenDetail = { permissionDetailKey = "LOCATION" },
+                        onToggle = { want ->
+                            if (want && !PermissionUtils.hasLocationPermission(context)) {
+                                permissionLauncher.launch(PermissionUtils.locationPermissions)
+                            } else if (!want) {
+                                PermissionUtils.openAppDetailsSettings(context)
+                            }
+                        }
+                    )
+                    WizardPermissionRow(
+                        icon = "🔔",
+                        label = "Bildirim Erişimi",
+                        detailKey = "NOTIFICATIONS",
+                        granted = PermissionUtils.hasNotificationAccess(context),
+                        onOpenDetail = { permissionDetailKey = "NOTIFICATIONS" },
+                        onToggle = { want ->
+                            if (want && !PermissionUtils.hasNotificationAccess(context)) {
+                                PermissionUtils.openNotificationAccess(context)
+                                refresh++
+                            } else if (!want) {
+                                PermissionUtils.openNotificationAccess(context)
+                                refresh++
+                            }
+                        }
+                    )
                     Spacer(Modifier.height(36.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -153,21 +285,96 @@ fun WizardScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(20.dp))
-                    val mediaOk = PermissionUtils.hasMediaPermission(context)
-                    val micOk = PermissionUtils.hasMicrophonePermission(context)
-                    val contactsOk = PermissionUtils.hasContactsPermission(context)
-                    val phoneOk = PermissionUtils.hasPhonePermission(context)
-                    val locationOk = PermissionUtils.hasLocationPermission(context)
-                    val notifOk = PermissionUtils.hasNotificationAccess(context)
-                    StatusRow("Müzik / Video", mediaOk)
-                    StatusRow("Mikrofon", micOk)
-                    StatusRow("Rehber", contactsOk)
-                    StatusRow("Telefon", phoneOk)
-                    StatusRow("Konum", locationOk)
-                    StatusRow("Bildirim Erişimi", notifOk)
+                    // INTERAKTİF İZİN SATIRLARI (tıklanabilir kart + Switch + >)
+                    WizardPermissionRow(
+                        icon = "🎵",
+                        label = "Müzik / Video",
+                        detailKey = "MEDIA",
+                        granted = PermissionUtils.hasMediaPermission(context),
+                        onOpenDetail = { permissionDetailKey = "MEDIA" },
+                        onToggle = { want ->
+                            if (want && !PermissionUtils.hasMediaPermission(context)) {
+                                permissionLauncher.launch(PermissionUtils.mediaPermissions)
+                            } else if (!want) {
+                                PermissionUtils.openAppDetailsSettings(context)
+                            }
+                        }
+                    )
+                    WizardPermissionRow(
+                        icon = "🎤",
+                        label = "Mikrofon",
+                        detailKey = "MICROPHONE",
+                        granted = PermissionUtils.hasMicrophonePermission(context),
+                        onOpenDetail = { permissionDetailKey = "MICROPHONE" },
+                        onToggle = { want ->
+                            if (want && !PermissionUtils.hasMicrophonePermission(context)) {
+                                permissionLauncher.launch(arrayOf(PermissionUtils.microphonePermission))
+                            } else if (!want) {
+                                PermissionUtils.openAppDetailsSettings(context)
+                            }
+                        }
+                    )
+                    WizardPermissionRow(
+                        icon = "📖",
+                        label = "Rehber",
+                        detailKey = "CONTACTS",
+                        granted = PermissionUtils.hasContactsPermission(context),
+                        onOpenDetail = { permissionDetailKey = "CONTACTS" },
+                        onToggle = { want ->
+                            if (want && !PermissionUtils.hasContactsPermission(context)) {
+                                permissionLauncher.launch(arrayOf(PermissionUtils.contactsPermission))
+                            } else if (!want) {
+                                PermissionUtils.openAppDetailsSettings(context)
+                            }
+                        }
+                    )
+                    WizardPermissionRow(
+                        icon = "📞",
+                        label = "Telefon",
+                        detailKey = "PHONE",
+                        granted = PermissionUtils.hasPhonePermission(context),
+                        onOpenDetail = { permissionDetailKey = "PHONE" },
+                        onToggle = { want ->
+                            if (want && !PermissionUtils.hasPhonePermission(context)) {
+                                permissionLauncher.launch(arrayOf(PermissionUtils.phonePermission))
+                            } else if (!want) {
+                                PermissionUtils.openAppDetailsSettings(context)
+                            }
+                        }
+                    )
+                    WizardPermissionRow(
+                        icon = "📍",
+                        label = "Konum",
+                        detailKey = "LOCATION",
+                        granted = PermissionUtils.hasLocationPermission(context),
+                        onOpenDetail = { permissionDetailKey = "LOCATION" },
+                        onToggle = { want ->
+                            if (want && !PermissionUtils.hasLocationPermission(context)) {
+                                permissionLauncher.launch(PermissionUtils.locationPermissions)
+                            } else if (!want) {
+                                PermissionUtils.openAppDetailsSettings(context)
+                            }
+                        }
+                    )
+                    WizardPermissionRow(
+                        icon = "🔔",
+                        label = "Bildirim Erişimi",
+                        detailKey = "NOTIFICATIONS",
+                        granted = PermissionUtils.hasNotificationAccess(context),
+                        onOpenDetail = { permissionDetailKey = "NOTIFICATIONS" },
+                        onToggle = { want ->
+                            if (want && !PermissionUtils.hasNotificationAccess(context)) {
+                                PermissionUtils.openNotificationAccess(context)
+                                refresh++
+                            } else if (!want) {
+                                PermissionUtils.openNotificationAccess(context)
+                                refresh++
+                            }
+                        }
+                    )
 
                     Spacer(Modifier.height(24.dp))
-                    if (!notifOk) {
+                    if (!PermissionUtils.hasNotificationAccess(context)) {
                         Button(
                             onClick = { PermissionUtils.openNotificationAccess(context); refresh++ },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF)),
@@ -211,7 +418,11 @@ fun WizardScreen(
                     )
                     Spacer(Modifier.height(28.dp))
                     Button(
-                        onClick = onFinished,
+                        onClick = {
+                            // Hiçbir koşula takılmadan wizard'ı bitir ve ana ekrana geç
+                            viewModel.prefs.wizardState = WizardState.COMPLETE
+                            onFinished()
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF)),
                         shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.width(200.dp).height(52.dp)
@@ -221,38 +432,87 @@ fun WizardScreen(
                 }
             }
         }
+
+        // ------------------------------------------------------------------
+        // SOL ÜST KÖŞEDE "← Geri" BUTONU (her adımda görünür)
+        // ------------------------------------------------------------------
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xFF2A1E4E))
+                .border(1.dp, Color(0xFF5C3D8F), RoundedCornerShape(50))
+                .clickable(role = Role.Button) { goBackOneStep() }
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = "← Geri",
+                color = Color.White,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }
 
+/**
+ * Sihirbazdaki interaktif izin satırı: tıklanınca detay sayfası açılır,
+ * sağda Aç/Kapa Switch'i ve > oku bulunur.
+ */
 @Composable
-private fun PermissionRow(icon: String, label: String) {
+private fun WizardPermissionRow(
+    icon: String,
+    label: String,
+    detailKey: String,
+    granted: Boolean,
+    onOpenDetail: () -> Unit,
+    onToggle: (Boolean) -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .clip(shape)
+            .background(if (granted) Color(0xFF23184A) else Color(0xFF251840))
+            .border(1.dp, if (granted) Color(0xFF5C3D8F) else Color(0xFF3A2A5C), shape)
+            .clickable(role = Role.Button) { onOpenDetail() }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(icon, color = Color.White, style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.width(14.dp))
-        Text(label, color = Color(0xFFD8C7FF), style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
-private fun StatusRow(label: String, granted: Boolean) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, color = Color.White, style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = Color.White,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = if (granted) "✓ Verildi" else "• Bekliyor",
+                color = if (granted) Color(0xFF6CFFB0) else Color(0xFFFFC46B),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        // Ana Aç/Kapa Switch'i
+        Switch(
+            checked = granted,
+            onCheckedChange = onToggle,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Color(0xFF7C4DFF),
+                uncheckedThumbColor = Color(0xFFB9C0DD),
+                uncheckedTrackColor = Color(0xFF3A1057),
+                uncheckedBorderColor = Color(0xFF5C3D8F)
+            )
+        )
+        Spacer(Modifier.width(6.dp))
+        // > ok işareti
         Text(
-            if (granted) "✓ Verildi" else "• Bekliyor",
-            color = if (granted) Color(0xFF6CFFB0) else Color(0xFFFFC46B),
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.SemiBold
+            text = ">",
+            color = Color(0xFFB9A8E0),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
         )
     }
 }
