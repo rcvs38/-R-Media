@@ -132,6 +132,11 @@ class RMediaViewModel(application: Application) : AndroidViewModel(application) 
         _wizardRestart.value = false
     }
 
+    fun completeWizard() {
+        prefs.wizardState = WizardState.COMPLETE
+        _wizardRestart.value = false
+    }
+
     private val _speechRate = MutableStateFlow(app.prefs.speechRate)
     val speechRate: StateFlow<Float> = _speechRate.asStateFlow()
 

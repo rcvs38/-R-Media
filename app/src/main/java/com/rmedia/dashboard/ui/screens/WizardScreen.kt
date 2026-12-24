@@ -268,7 +268,7 @@ fun WizardScreen(
                             Text("İzinleri Ver", color = Color.White, fontWeight = FontWeight.SemiBold)
                         }
                         OutlinedButton(
-                            onClick = { step = WizardState.COMPLETE; onFinished() },
+                            onClick = { step = WizardState.COMPLETE },
                             shape = RoundedCornerShape(20.dp),
                             modifier = Modifier.width(140.dp).height(52.dp)
                         ) {
@@ -394,7 +394,7 @@ fun WizardScreen(
                     }
                     Spacer(Modifier.height(16.dp))
                     OutlinedButton(
-                        onClick = { step = WizardState.COMPLETE; onFinished() },
+                        onClick = { step = WizardState.COMPLETE },
                         shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.width(180.dp).height(52.dp)
                     ) {
@@ -420,12 +420,12 @@ fun WizardScreen(
                     Button(
                         onClick = {
                             // Hiçbir koşula takılmadan wizard'ı bitir ve ana ekrana geç
-                            viewModel.prefs.wizardState = WizardState.COMPLETE
+                            // onFinished() -> MainActivity'de showWizard = false (anında) + completeWizard()
                             onFinished()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF)),
                         shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.width(200.dp).height(52.dp)
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) {
                         Text("Ana Ekrana Geç", color = Color.White, fontWeight = FontWeight.SemiBold)
                     }

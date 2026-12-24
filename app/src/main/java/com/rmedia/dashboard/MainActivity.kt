@@ -12,6 +12,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,19 +62,29 @@ class MainActivity : ComponentActivity() {
                 val wizardState = viewModel.prefs.wizardState
                 val restartWizard by viewModel.wizardRestart.collectAsStateWithLifecycle()
 
-                val shouldShowWizard = restartWizard ||
-                    wizardState != WizardState.COMPLETE
+                // Ekran geçişi için doğrudan MainActivity seviyesinde state.
+                // İlk değer; "Ana Ekrana Geç" gibi butonlarda hemen false yapılır.
+                var showWizard by remember { mutableStateOf(wizardState != WizardState.COMPLETE) }
 
-                if (shouldShowWizard) {
+                // Sihirbaz yeniden başlatıldığında (restartWizard true olunca) anında geri sihirbaza dön.
+                LaunchedEffect(restartWizard) {
+                    if (restartWizard) {
+                        showWizard = true
+                    }
+                }
+
+                if (showWizard) {
                     WizardScreen(
                         viewModel = viewModel,
                         onFinished = {
-                            viewModel.prefs.wizardState = WizardState.COMPLETE
-                            viewModel.dismissWizard()
+                            // İlk satırda: ekranda anında R-Media Ana Dashboard açılsın
+                            showWizard = false
+                            // Arka planda DataStore'a kalıcı COMPLETE yaz
+                            viewModel.completeWizard()
                         },
                         onRequestPermissions = {
-                            viewModel.prefs.wizardState = WizardState.COMPLETE
-                            viewModel.dismissWizard()
+                            showWizard = false
+                            viewModel.completeWizard()
                         }
                     )
                 } else {
