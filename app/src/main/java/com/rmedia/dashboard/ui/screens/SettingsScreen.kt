@@ -315,19 +315,16 @@ private fun LocationDetailContent(prefs: com.rmedia.dashboard.data.AppPreference
 /** Bildirim erişimi: mesajlaşma uygulamaları için uygulama bazlı aç/kapa. */
 @Composable
 private fun NotificationsDetailContent(prefs: com.rmedia.dashboard.data.AppPreferences, compact: Boolean) {
-    val apps = listOf(
-        "com.whatsapp" to "WhatsApp",
-        "org.telegram.messenger" to "Telegram",
-        "com.google.android.apps.messaging" to "Google Mesajlar",
-        "com.samsung.android.messaging" to "Samsung Mesajlar",
-        "sms" to "SMS"
-    )
+    val apps = mutableMapOf<String, String>()
+    MessageChannels.whatsAppPackages.forEach { apps[it] = "WhatsApp" }
+    MessageChannels.telegramPackages.forEach { apps[it] = "Telegram" }
+    MessageChannels.smsPackages.forEach { apps[it] = "SMS" }
     Text(
         text = "Her mesajlaşma uygulaması için bildirimleri ayrı ayrı açabilir veya kapatabilirsiniz.",
         color = RmTextSecondary,
         fontSize = if (compact) 9.5.sp else 11.5.sp
     )
-    apps.forEach { (pkg, label) ->
+    apps.entries.forEach { (pkg, label) ->
         DetailSwitchCard(
             title = label,
             description = if (prefs.notificationAppEnabled(pkg)) "Bildirimler açık" else "Bildirimler kapalı",
@@ -2127,7 +2124,8 @@ private fun PermissionsTab(viewModel: RMediaViewModel, dims: RmDimens) {
     val updateProgress by viewModel.updateProgress.collectAsStateWithLifecycle()
     val updateError by viewModel.updateError.collectAsStateWithLifecycle()
 
-    PermissionsTabContent(
+    if (detailKey == null) {
+        PermissionsTabContent(
         notificationAccess = notificationAccess,
         audioGranted = audioGranted,
         videoGranted = videoGranted,
@@ -2154,8 +2152,18 @@ private fun PermissionsTab(viewModel: RMediaViewModel, dims: RmDimens) {
         onCheckUpdates = { viewModel.checkForUpdates() },
         onDownloadAndInstall = { activity -> viewModel.downloadAndInstallUpdate(activity) },
         onDismissUpdate = { viewModel.dismissUpdateState() },
-        activity = context as? android.app.Activity
+        activity = context as? android.app.Activity,
+        onOpenDetail = { detailKey = it.key }
     )
+    } else {
+        PermissionDetailPage(
+            detail = PermissionDetail.fromKey(detailKey ?: "MEDIA") ?: PermissionDetail.MEDIA,
+            onBack = { detailKey = null },
+            viewModel = viewModel,
+            dims = dims,
+            context = context
+        )
+    }
 }
 
 /** Güncelleme sekmesi: sürüm bilgisi, kontrol ve indirme butonları. */
@@ -2391,7 +2399,8 @@ internal fun PermissionsTabContent(
     onCheckUpdates: () -> Unit = {},
     onDownloadAndInstall: (android.app.Activity) -> Unit = { _ -> },
     onDismissUpdate: () -> Unit = {},
-    activity: android.app.Activity? = null
+    activity: android.app.Activity? = null,
+    onOpenDetail: ((PermissionDetail) -> Unit)? = null
 ) {
     val compact = dims.compact
     val appContext = androidx.compose.ui.platform.LocalContext.current
@@ -2403,6 +2412,9 @@ internal fun PermissionsTabContent(
     }
     val mediaGranted = audioGranted && videoGranted
     val requestMedia = onRequestMedia ?: onRequestAudio
+    var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // Detay alt sayfasını açan lambda; null ise tıklama devre dışıdır.
+    val openDetail: (PermissionDetail) -> Unit = onOpenDetail ?: { }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -2424,7 +2436,8 @@ internal fun PermissionsTabContent(
             granted = notificationAccess,
             compact = compact,
             actionLabel = if (notificationAccess) "Ayarları Aç" else "İzin Ver",
-            onAction = onOpenNotificationSettings
+            onAction = onOpenNotificationSettings,
+            onDetail = { openDetail(PermissionDetail.NOTIFICATIONS) }
         )
 
         PermissionCard(
@@ -2441,7 +2454,8 @@ internal fun PermissionsTabContent(
             compact = compact,
             actionLabel = if (mediaGranted) "İzin Verildi" else "İzin Ver",
             actionEnabled = !mediaGranted,
-            onAction = requestMedia
+            onAction = requestMedia,
+            onDetail = { openDetail(PermissionDetail.MEDIA) }
         )
 
         PermissionCard(
@@ -2454,7 +2468,8 @@ internal fun PermissionsTabContent(
             compact = compact,
             actionLabel = if (micGranted) "İzin Verildi" else "İzin Ver",
             actionEnabled = !micGranted,
-            onAction = onRequestMic
+            onAction = onRequestMic,
+            onDetail = { openDetail(PermissionDetail.MICROPHONE) }
         )
 
         PermissionCard(
@@ -2467,7 +2482,8 @@ internal fun PermissionsTabContent(
             compact = compact,
             actionLabel = if (contactsGranted) "İzin Verildi" else "İzin Ver",
             actionEnabled = !contactsGranted,
-            onAction = onRequestContacts
+            onAction = onRequestContacts,
+            onDetail = { openDetail(PermissionDetail.CONTACTS) }
         )
 
         PermissionCard(
@@ -2480,7 +2496,8 @@ internal fun PermissionsTabContent(
             compact = compact,
             actionLabel = if (phoneGranted) "İzin Verildi" else "İzin Ver",
             actionEnabled = !phoneGranted,
-            onAction = onRequestPhone
+            onAction = onRequestPhone,
+            onDetail = { openDetail(PermissionDetail.PHONE) }
         )
 
         PermissionCard(
@@ -2492,7 +2509,8 @@ internal fun PermissionsTabContent(
             granted = locationGranted,
             compact = compact,
             actionLabel = if (locationGranted) "Aç" else "İzin Ver",
-            onAction = onRequestLocation
+            onAction = onRequestLocation,
+            onDetail = { openDetail(PermissionDetail.LOCATION) }
         )
 
         // Geliştirici Seçenekleri: Serbest Biçimli Pencereler / Yeniden Boyutlandırmaya Zorla
@@ -2903,10 +2921,14 @@ private fun PermissionCard(
     compact: Boolean,
     actionLabel: String,
     onAction: () -> Unit,
-    actionEnabled: Boolean = true
+    actionEnabled: Boolean = true,
+    onDetail: (() -> Unit)? = null
 ) {
     SettingCard(compact = compact) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.clickable(enabled = onDetail != null) { onDetail?.invoke() }
+        ) {
             Box(
                 modifier = Modifier
                     .size(if (compact) 32.dp else 40.dp)
